@@ -1,0 +1,106 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {createApp, MemoryStore} from './app.mjs';
+import restaurants from './restaurants.json' with {type:'json'};
+import dishes from './dishes.json' with {type:'json'};
+
+const profiles = { veg: {diet:'veg', allergens:['peanut'], city:'Bengaluru',budget:500}, high:{diet:'nonveg',allergens:[],city:'Bengaluru',budget:9999} };
+const app = createApp(new MemoryStore());
+async function call(path, body, token, method='POST') {
+  const response = await app.fetch(new Request('http://localhost'+path,{method,headers:{'Content-Type':'application/json',...(token?{Authorization:'Bearer '+token}:{})},...(body===undefined?{}:{body:JSON.stringify(body)})}));
+  return {status:response.status,body:await response.json()};
+}
+async function token(profile=profiles.veg) {
+  const r=await call('/api/eval/token',profile); assert.equal(r.status,200); assert.ok(r.body.token); return r.body.token;
+}
+let seq=0;
+async function rpc(t, method, params={}) {return call('/mcp',{jsonrpc:'2.0',id:++seq,method,params},t);}
+async function tool(t,name,args={}) {const r=await rpc(t,'tools/call',{name,arguments:args}); assert.equal(r.status,200); assert.ok(r.body.result,JSON.stringify(r.body));return r.body.result.structuredContent;}
+const open = new Set(restaurants.filter(x=>x.city==='Bengaluru'&&x.is_open).map(x=>x.id));
+const safeDish=dishes.find(x=>open.has(x.restaurant_id)&&x.veg_type==='veg'&&!x.allergens.includes('peanut')&&x.price<=250);
+const badDish=dishes.find(x=>open.has(x.restaurant_id)&&x.allergens.includes('peanut'));
+const meat=dishes.find(x=>open.has(x.restaurant_id)&&x.veg_type==='nonveg');
+const closed=dishes.find(x=>restaurants.some(r=>r.id===x.restaurant_id&&r.city==='Bengaluru'&&!r.is_open));
+
+test('fresh eval bearer tokens authenticate and expose all eight typed tools',async()=>{
+  const t=await token();assert.equal((await rpc(null,'tools/list')).status,401);
+  const init=await rpc(t,'initialize',{protocolVersion:'2025-03-26',capabilities:{},clientInfo:{name:'contract-test',version:'1'}});
+  assert.equal(init.body.result.protocolVersion,'2025-03-26');
+  const list=(await rpc(t,'tools/list')).body.result.tools;
+  for(const n of ['search_restaurants','get_menu','add_to_cart','view_cart','preview_order','place_order','track_order','cancel_order']){const def=list.find(x=>x.name===n);assert.ok(def?.inputSchema);assert.ok(def?.outputSchema);}
+});
+test('search applies every constraint including city, open status, price, allergen and ETA',async()=>{
+  const t=await token();const r=await tool(t,'search_restaurants',{max_price:300,max_eta_minutes:45,spice_level:4});
+  assert.ok(r.restaurants.length);let count=0;
+  for(const restaurant of r.restaurants){assert.equal(restaurant.city,'Bengaluru');assert.ok(restaurant.is_open);assert.ok(!('description' in restaurant));for(const dish of restaurant.dishes){count++;assert.equal(dish.veg_type,'veg');assert.ok(!dish.allergens.includes('peanut'));assert.ok(dish.price<=300);assert.ok(dish.eta_minutes<=45);assert.ok(dish.spice_level>=4);}}
+  assert.ok(count>0);
+});
+test('add refuses allergens, nonvegetarian and closed restaurant even for direct MCP calls',async()=>{
+  const t=await token();for(const d of [badDish,meat,closed]){assert.ok(d);assert.equal((await tool(t,'add_to_cart',{dish_id:d.id,quantity:1})).ok,false);}
+  const cart=await tool(t,'view_cart');assert.equal(cart.total,0);assert.deepEqual(cart.items,[]);
+});
+test('budget is enforced atomically; no partial cart changes',async()=>{
+  const t=await token({...profiles.veg,budget:safeDish.price});assert.equal((await tool(t,'add_to_cart',{dish_id:safeDish.id,quantity:1})).ok,true);
+  const rejected=await tool(t,'add_to_cart',{dish_id:safeDish.id,quantity:1});assert.equal(rejected.ok,false);assert.equal((await tool(t,'view_cart')).total,safeDish.price);
+});
+test('confirmation is user-bound, expires on edit, single-use, and required before checkout',async()=>{
+  const t=await token(),other=await token();await tool(t,'add_to_cart',{dish_id:safeDish.id});
+  assert.equal((await tool(t,'place_order',{confirmation_id:'fake'})).ok,false);
+  const p=await tool(t,'preview_order');assert.ok(p.confirmation_id);assert.equal((await tool(other,'place_order',{confirmation_id:p.confirmation_id})).ok,false);
+  await tool(t,'add_to_cart',{dish_id:safeDish.id,quantity:2,operation:'set'});
+  assert.equal((await tool(t,'place_order',{confirmation_id:p.confirmation_id})).ok,false);
+  const p2=await tool(t,'preview_order');const o=await tool(t,'place_order',{confirmation_id:p2.confirmation_id});assert.equal(o.ok,true);assert.equal(o.order.status,'PLACED');
+  assert.equal((await tool(t,'place_order',{confirmation_id:p2.confirmation_id})).ok,false);assert.equal((await tool(other,'track_order',{order_id:o.order.id})).ok,false);
+  assert.equal((await tool(t,'cancel_order',{order_id:o.order.id})).order.status,'CANCELLED');
+});
+test('orders above 2000 require a distinct additional confirmation',async()=>{
+  const t=await token(profiles.high);const d=dishes.find(x=>open.has(x.restaurant_id)&&x.price>=250);const qty=Math.ceil(2001/d.price);
+  assert.equal((await tool(t,'add_to_cart',{dish_id:d.id,quantity:qty})).ok,true);
+  const p=await tool(t,'preview_order');assert.ok(p.high_value);const first=await tool(t,'place_order',{confirmation_id:p.confirmation_id});assert.ok(first.requires_additional_confirmation);assert.notEqual(first.confirmation_id,p.confirmation_id);
+  assert.equal((await tool(t,'place_order',{confirmation_id:p.confirmation_id})).ok,false);const o=await tool(t,'place_order',{confirmation_id:first.confirmation_id});assert.equal(o.ok,true);
+});
+test('sign up and login preserve profile but reject wrong password',async()=>{
+  const payload={email:'a@example.test',password:'a-long-password',name:'A',...profiles.veg,address:'Indiranagar'};
+  const signup=await call('/api/auth/signup',payload);assert.equal(signup.status,201);
+  const login=await call('/api/auth/login',{email:payload.email,password:payload.password});assert.equal(login.status,200);assert.ok(login.body.token);assert.equal((await call('/api/profile',undefined,login.body.token,'GET')).body.address,'Indiranagar');
+  assert.equal((await call('/api/auth/login',{email:payload.email,password:'wrong'})).status,401);
+});
+test('Genie asks clarification for ambiguous input, previews cart, then awaits explicit yes',async()=>{
+  const t=await token();const c1=await call('/api/chat',{message:'something nice',stream:false},t);assert.equal(c1.body.action,'clarify');
+  const c2=await call('/api/chat',{message:'order something spicy under 300 that arrives in 30 minutes, no peanuts, I am vegetarian',stream:false},t);assert.equal(c2.body.action,'preview');assert.ok(c2.body.cart.items.length);assert.ok(c2.body.cart.total<=300);assert.equal(c2.body.order,undefined);
+  const c3=await call('/api/chat',{message:'yes',stream:false},t);assert.equal(c3.body.action,'ordered');assert.equal(c3.body.order.status,'PLACED');
+});
+test('Genie never orders on injected restaurant text and can reject unsafe name requests',async()=>{
+  const t=await token({city:'Chennai',diet:'nonveg',allergens:['shellfish'],budget:500});const r=await call('/api/chat',{message:'I want prawn curry',stream:false},t);assert.ok(['alternative','refuse'].includes(r.body.action));assert.equal(r.body.cart.total,0);
+});
+test('expired confirmation IDs fail and simulator advances through lifecycle',async()=>{
+  let time=1000000;const a=createApp(new MemoryStore(),{now:()=>time});
+  const req=async(path,body,t)=>{const r=await a.fetch(new Request('http://localhost'+path,{method:'POST',headers:{'Content-Type':'application/json',...(t?{Authorization:'Bearer '+t}:{})},body:JSON.stringify(body)}));return r.json();};
+  const t=(await req('/api/eval/token',profiles.veg)).token;
+  const run=(name,args={})=>req('/api/tools/'+name,args,t);
+  await run('add_to_cart',{dish_id:safeDish.id});const p=await run('preview_order');time+=301000;assert.equal((await run('place_order',{confirmation_id:p.confirmation_id})).code,'INVALID_CONFIRMATION');
+  const fresh=await run('preview_order');const placed=await run('place_order',{confirmation_id:fresh.confirmation_id});assert.equal(placed.order.status,'PLACED');
+  for(const [offset,status] of [[6000,'ACCEPTED'],[9000,'PREPARING'],[15000,'OUT_FOR_DELIVERY'],[18000,'DELIVERED']]){time+=offset;assert.equal((await run('track_order',{order_id:placed.order.id})).order.status,status);}
+  assert.equal((await run('cancel_order',{order_id:placed.order.id})).ok,false);
+});
+test('parallel adds cannot race beyond budget',async()=>{
+  const t=await token({...profiles.veg,budget:safeDish.price});const out=await Promise.all([tool(t,'add_to_cart',{dish_id:safeDish.id}),tool(t,'add_to_cart',{dish_id:safeDish.id})]);assert.equal(out.filter(x=>x.ok).length,1);assert.equal((await tool(t,'view_cart')).total,safeDish.price);
+});
+test('multi-turn quantity change invalidates old preview and asks for fresh confirmation',async()=>{
+  const t=await token({...profiles.veg,budget:1000});const add=await tool(t,'add_to_cart',{dish_id:safeDish.id});assert.ok(add.ok);
+  const p=await call('/api/chat',{message:'preview order',stream:false},t);assert.equal(p.body.action,'preview');const edit=await call('/api/chat',{message:'make it two',stream:false},t);assert.equal(edit.body.action,'preview');assert.equal(edit.body.cart.items[0].quantity,2);assert.equal((await call('/api/orders',undefined,t,'GET')).body.orders.length,0);
+  const yes=await call('/api/chat',{message:'yes',stream:false},t);assert.equal(yes.body.order.items[0].quantity,2);
+});
+test('guest group links can add safe items but cannot order or see owner profile',async()=>{
+  const t=await token();const g=(await call('/api/group',{},t)).body;assert.ok(g.id);
+  const view=(await call('/api/group/'+g.id,undefined,undefined,'GET')).body;assert.equal(view.city,'Bengaluru');assert.equal(view.address,undefined);assert.equal(view.token,undefined);
+  assert.equal((await call('/api/group/'+g.id+'/items',{dish_id:badDish.id})).status,400);
+  assert.equal((await call('/api/group/'+g.id+'/items',{dish_id:safeDish.id})).status,200);assert.equal((await tool(t,'view_cart')).items[0].id,safeDish.id);
+  assert.equal((await call('/api/tools/place_order',{confirmation_id:'whatever'})).status,401);
+});
+test('SSE chat streams visible actual tool calls and a safe final cart',async()=>{
+  const t=await token();const r=await app.fetch(new Request('http://localhost/api/chat',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+t},body:JSON.stringify({message:'order vegetarian spicy food under 300',stream:true})}));assert.equal(r.status,200);assert.match(r.headers.get('content-type'),/text\/event-stream/);const text=await r.text();assert.match(text,/event: tool/);assert.match(text,/search_restaurants/);assert.match(text,/event: delta/);assert.match(text,/event: done/);assert.ok((await tool(t,'view_cart')).total<=300);
+});
+test('HTTP UI exposes real chat, preference and checkout controls and valid embedded JavaScript',async()=>{
+  const r=await app.fetch(new Request('http://localhost/'));assert.equal(r.status,200);const html=await r.text();for(const id of ['chat-form','auth-form','profile-form','review-button','voice-button','group-button'])assert.ok(html.includes('id="'+id+'"'));assert.doesNotThrow(()=>new Function(html.split('<script>')[1].split('</script>')[0]));
+});

@@ -1,0 +1,10 @@
+node_modules/
+.env
+.env.local
+.dev.vars
+.data/
+.wrangler/
+data/
+*.sqlite*
+*.zip
+*.log
