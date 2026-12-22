@@ -1,4 +1,4 @@
-import {D,R,CITIES,ALLERGENS,canon,cartView,dispatch,quantityWords,normalizeAllergens,profileFrom,safety,setConstraints} from './core.mjs';
+import {D,R,CITIES,ALLERGENS,canon,matchesName,cartView,dispatch,quantityWords,normalizeAllergens,profileFrom,safety,setConstraints} from './core.mjs';
 
 const names=[...new Set([...D.values()].map(d=>d.name))].sort((a,b)=>b.length-a.length);const rnames=[...new Set([...R.values()].map(r=>r.name))].sort((a,b)=>b.length-a.length);const cuisines=[...new Set([...R.values()].map(r=>r.cuisine))];
 const esc=s=>s.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
@@ -50,19 +50,34 @@ export function makePlanner(env={}){
     if(env.LLM_API_KEY){provider='openai-compatible';const result=await fetch((env.LLM_BASE_URL||'https://api.groq.com/openai/v1').replace(/\/$/,'')+'/chat/completions',{method:'POST',headers:{Authorization:'Bearer '+env.LLM_API_KEY,'Content-Type':'application/json'},body:JSON.stringify({model:env.LLM_MODEL||'llama-3.3-70b-versatile',messages,tools:[plannerTool],tool_choice:'auto',temperature:0,max_tokens:450}),signal:AbortSignal.timeout(8000)});if(!result.ok)throw Error('Provider unavailable');data=await result.json();}
     else {provider='workers-ai';data=await env.AI.run(env.WORKERS_AI_MODEL||'@cf/meta/llama-3.3-70b-instruct-fp8-fast',{messages,tools:[plannerTool],temperature:0,max_tokens:450});}
     const calls=data.choices?.[0]?.message?.tool_calls??data.tool_calls??data.response?.tool_calls??[];const first=calls[0];let args=first?.function?.arguments??first?.arguments;if(typeof args==='string')args=JSON.parse(args);if(!args||typeof args!=='object')throw Error('No structured tool call');
-    const usage=data.usage??{};const input=usage.prompt_tokens??usage.input_tokens??0,output=usage.completion_tokens??usage.output_tokens??0;
-    const cost=env.LLM_INPUT_USD_PER_M&&env.LLM_OUTPUT_USD_PER_M?(input*Number(env.LLM_INPUT_USD_PER_M)+output*Number(env.LLM_OUTPUT_USD_PER_M))/1e6:null;
+    const usage=data.usage??{};const input=usage.prompt_tokens??usage.input_tokens??null,output=usage.completion_tokens??usage.output_tokens??null;
+    const cost=Number.isFinite(input)&&Number.isFinite(output)&&env.LLM_INPUT_USD_PER_M&&env.LLM_OUTPUT_USD_PER_M?(input*Number(env.LLM_INPUT_USD_PER_M)+output*Number(env.LLM_OUTPUT_USD_PER_M))/1e6:null;
     return {plan:args,usage:{provider,input_tokens:input,output_tokens:output,cost_usd:cost}};
   };
 }
-function mergePlan(base,model){const p={...base};if(!model||typeof model!=='object')return p;
-  // Rules and explicit user constraints win. A model may enrich unknown semantic fields, not relax safety or trigger checkout.
-  if(p.action==='clarify'&&(model.query||model.cuisine)&&['order','recommend','edit','swap','remove','usual','cart','preview'].includes(model.action))p.action=model.action;
-  for(const k of ['query','restaurant_name','cuisine'])if(!p[k]&&typeof model[k]==='string')p[k]=model[k].slice(0,100);
-  if(p.quantity===1&&Number.isInteger(model.quantity)&&model.quantity>0&&model.quantity<=100)p.quantity=model.quantity;
-  for(const k of ['budget','max_eta_minutes','min_spice','max_spice'])if(p[k]==null&&Number.isFinite(model[k])&&model[k]>0)p[k]=model[k];
-  if(!p.diet&&['veg','jain','eggetarian','nonveg'].includes(model.diet))p.diet=model.diet;
-  if(Array.isArray(model.allergens))p.allergens=[...new Set([...p.allergens,...model.allergens.filter(x=>ALLERGENS.includes(x))])];return p;
+function mergePlan(base,model,message){const p={...base};if(!model||typeof model!=='object')return p;
+  // Treat a model plan as a proposal, not a fact: semantic values must be
+  // supported by the actual utterance AND catalogue. Generic descriptions
+  // ("something spicy", "Jain lunch") are filters, not dish names.
+  const t=canon(message);
+  const grounded=value=>typeof value==='string'&&canon(value).length>1&&includes(t,value);
+  const generic=new Set(['something','anything','food','meal','lunch','dinner','breakfast','snack','nice','good','tasty','spicy','light','healthy','veg','vegetarian','jain','nonveg','dessert','sweet','cuisine','restaurant','dish']);
+  const query=typeof model.query==='string'?canon(model.query):'';
+  if(!p.query&&query&&grounded(query)&&query.split(' ').some(w=>!generic.has(w))&&names.some(n=>matchesName(n,query)))p.query=model.query.slice(0,100);
+  if(!p.restaurant_name&&grounded(model.restaurant_name)&&rnames.some(n=>canon(n)===canon(model.restaurant_name)))p.restaurant_name=model.restaurant_name.slice(0,100);
+  if(!p.cuisine&&grounded(model.cuisine)&&cuisines.some(n=>canon(n)===canon(model.cuisine)))p.cuisine=model.cuisine.slice(0,100);
+  // Never let the model turn "something nice" into an unrequested order.
+  if(p.action==='clarify'&&(p.query||p.cuisine||p.restaurant_name)&&['order','recommend'].includes(model.action))p.action=model.action;
+  // Numeric values may only supplement the deterministic parser if the
+  // utterance actually contains the relevant figure and unit/intent marker.
+  const hasNumber=n=>Number.isFinite(n)&&new RegExp('(?:^|\\s)'+esc(String(n))+'(?:$|\\s)').test(t);
+  if(p.budget==null&&hasNumber(model.budget)&&/\b(budget|rupees|rs|inr|cost|price|under|below|within|afford)\b/.test(t)&&!/\bminutes?\b/.test(t))p.budget=model.budget;
+  if(p.max_eta_minutes==null&&hasNumber(model.max_eta_minutes)&&/\b(minutes|minute|mins|min)\b/.test(t))p.max_eta_minutes=model.max_eta_minutes;
+  if(p.min_spice==null&&Number.isInteger(model.min_spice)&&model.min_spice>=1&&model.min_spice<=5&&/\b(fiery|hot|chatpata|teekha|tikha)\b/.test(t)&&p.max_spice==null)p.min_spice=model.min_spice;
+  if(p.max_spice==null&&Number.isInteger(model.max_spice)&&model.max_spice>=1&&model.max_spice<=5&&/\b(mild|milder|not spicy|less spicy|light)\b/.test(t)&&p.min_spice==null)p.max_spice=model.max_spice;
+  if(!p.diet&&model.diet==='veg'&&/\b(meat free|plant based|no meat)\b/.test(t))p.diet='veg';
+  if(Array.isArray(model.allergens)&&/\b(no|without|avoid|allergic|allergy|exclude|free|cannot eat|can t eat|bina|nahi)\b/.test(t))p.allergens=[...new Set([...p.allergens,...model.allergens.filter(a=>ALLERGENS.includes(a)&&(allergenWords[a]??[]).some(w=>includes(t,w)))])];
+  return p;
 }
 const inr=n=>'₹'+Number(n).toLocaleString('en-IN');
 function summary(result){if(!result.ok)return result.message||result.code;if(result.restaurants)return `${result.restaurants.length} matching restaurants · ${result.dishes?.length??0} dishes`;if(result.dishes)return `${result.dishes.length} safe dishes`;if(result.order)return `Order ${result.order.id} · ${result.order.status}`;if(result.total!=null)return `${result.items?.length??result.cart?.items?.length??0} items · ${inr(result.total)}`;return 'Success';}
@@ -87,7 +102,7 @@ export async function genie(user,message,{planner=null,emit=()=>{},now=Date.now}
   // Any non-confirmation user turn invalidates the last chat approval, so approval cannot be replayed after a new instruction.
   user.chat_confirmation=null;user.confirmation=null;
   if(planner&&['order','recommend','clarify','swap','edit','remove'].includes(p.action)){
-    try{const m=await planner(message,user.profile,user.conversation);usage=m.usage;p=mergePlan(p,m.plan);emit('planner',{provider:usage.provider});}catch{emit('planner',{provider:'local-intent-parser',warning:'Model unavailable; safe local parser used.'});}
+    try{const m=await planner(message,user.profile,user.conversation);usage=m.usage;p=mergePlan(p,m.plan,message);emit('planner',{provider:usage.provider});}catch{emit('planner',{provider:'local-intent-parser',warning:'Model unavailable; safe local parser used.'});}
   }
   if(p.action==='clarify')return finish('clarify',`What would you like—something spicy, a light meal, or a particular cuisine?`);
   if(p.city&&p.city!==user.profile.city)return finish('clarify',`Your current delivery city is ${user.profile.city}. Would you like to change it in your profile before ordering from ${p.city}?`);

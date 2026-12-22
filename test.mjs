@@ -104,3 +104,18 @@ test('SSE chat streams visible actual tool calls and a safe final cart',async()=
 test('HTTP UI exposes real chat, preference and checkout controls and valid embedded JavaScript',async()=>{
   const r=await app.fetch(new Request('http://localhost/'));assert.equal(r.status,200);const html=await r.text();for(const id of ['chat-form','auth-form','profile-form','review-button','voice-button','group-button'])assert.ok(html.includes('id="'+id+'"'));assert.doesNotThrow(()=>new Function(html.split('<script>')[1].split('</script>')[0]));
 });
+test('LLM cannot invent semantic filters or bypass a genuine clarification',async()=>{
+  const planner=async()=>({plan:{action:'order',query:'something spicy',cuisine:'North Indian',restaurant_name:'Imaginary Restaurant',quantity:2,max_spice:1,budget:150,allergens:['gluten']},usage:{provider:'mock-model',input_tokens:30,output_tokens:10,cost_usd:0}});
+  const a=createApp(new MemoryStore(),{planner});
+  const request=async(path,body,t)=>{const r=await a.fetch(new Request('http://localhost'+path,{method:'POST',headers:{'Content-Type':'application/json',...(t?{Authorization:'Bearer '+t}:{})},body:JSON.stringify(body)}));return r.json();};
+  const t=(await request('/api/eval/token',profiles.veg)).token;
+  const vague=await request('/api/chat',{message:'something nice',stream:false},t);assert.equal(vague.action,'clarify');
+  const exact=await request('/api/chat',{message:'order something spicy under 300 that arrives in 30 minutes, no peanuts, I am vegetarian',stream:false},t);assert.equal(exact.action,'preview');assert.equal(exact.cart.items[0].quantity,1);assert.ok(exact.cart.total<=300);assert.ok(exact.cart.eta_minutes<=30);assert.equal(exact.metrics.provider,'mock-model');
+});
+test('grounded LLM semantic search can enrich an otherwise unparsed food request',async()=>{
+  const planner=async()=>({plan:{action:'recommend',query:'chaat'},usage:{provider:'mock-model',input_tokens:20,output_tokens:8,cost_usd:0}});
+  const a=createApp(new MemoryStore(),{planner});
+  const request=async(path,body,t)=>{const r=await a.fetch(new Request('http://localhost'+path,{method:'POST',headers:{'Content-Type':'application/json',...(t?{Authorization:'Bearer '+t}:{})},body:JSON.stringify(body)}));return r.json();};
+  const t=(await request('/api/eval/token',{city:'Mumbai',diet:'veg',budget:800})).token;
+  const r=await request('/api/chat',{message:'chaat please',stream:false},t);assert.equal(r.metrics.provider,'mock-model');assert.equal(r.action,'alternative');assert.ok(r.options.length);assert.ok(r.options.every(d=>/chaat/i.test(d.name)));
+});

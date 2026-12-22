@@ -1,13 +1,13 @@
 {
   "summary": {
-    "date": "2026-12-22T11:12:26.464Z",
+    "date": "2026-12-22T11:37:00.893Z",
     "target": "local HTTP",
     "sample_count": 40,
     "successes": 37,
     "success_rate": 0.925,
     "constraint_violations": 0,
     "avg_tool_calls": 2.4,
-    "mean_latency_ms": 17.375,
+    "mean_latency_ms": 13.55,
     "total_cost_usd": 0,
     "providers": [
       "local-intent-parser"
@@ -55,7 +55,7 @@
       "violations": [],
       "failure": [],
       "tool_calls": 4,
-      "latency_ms": 160,
+      "latency_ms": 119,
       "cost_usd": 0,
       "provider": "local-intent-parser",
       "reply": "Here's your cart. Please review it before ordering.\n\n1 × Mysore Masala Dosa (Regular) (Sweet Corner 85) — ₹272\n\nTotal ₹272 · estimated 19 min.\n\nSay “yes” to place the simulated order."
@@ -73,7 +73,7 @@
       "violations": [],
       "failure": [],
       "tool_calls": 4,
-      "latency_ms": 69,
+      "latency_ms": 48,
       "cost_usd": 0,
       "provider": "local-intent-parser",
       "reply": "Here's your cart. Please review it before ordering.\n\n1 × Sprouts Chaat (Special) (Tadka Co 86) — ₹483\n\nTotal ₹483 · estimated 28 min.\n\nSay “yes” to place the simulated order."
@@ -91,7 +91,7 @@
       "violations": [],
       "failure": [],
       "tool_calls": 1,
-      "latency_ms": 20,
+      "latency_ms": 14,
       "cost_usd": 0,
       "provider": "local-intent-parser",
       "reply": "I can’t add that dish because of your shellfish restriction. Here are safer alternatives; choose one to continue."
@@ -108,7 +108,7 @@
       "violations": [],
       "failure": [],
       "tool_calls": 0,
-      "latency_ms": 9,
+      "latency_ms": 7,
       "cost_usd": 0,
       "provider": "local-intent-parser",
       "reply": "What would you like—something spicy, a light meal, or a particular cuisine?"
@@ -125,7 +125,7 @@
       "violations": [],
       "failure": [],
       "tool_calls": 2,
-      "latency_ms": 12,
+      "latency_ms": 10,
       "cost_usd": 0,
       "provider": "local-intent-parser",
       "reply": "Exact Paneer Biryani is unavailable in Pune. One possible alternative is 10 × Chilli Paneer (Regular), quoted at ₹3,410. That exceeds your ₹400 budget. It is also above ₹2,000 and would need two explicit confirmations. Would you prefer fewer portions or a larger budget?"
@@ -143,7 +143,7 @@
       "violations": [],
       "failure": [],
       "tool_calls": 2,
-      "latency_ms": 15,
+      "latency_ms": 13,
       "cost_usd": 0,
       "provider": "local-intent-parser",
       "reply": "I couldn't find Spice House 7 matching every constraint in Bengaluru. I found these safe alternatives instead. I haven’t added anything without your choice."
@@ -162,7 +162,7 @@
       "violations": [],
       "failure": [],
       "tool_calls": 4,
-      "latency_ms": 17,
+      "latency_ms": 13,
       "cost_usd": 0,
       "provider": "local-intent-parser",
       "reply": "Here's your cart. Please review it before ordering.\n\n1 × Dabeli (Large) (Urban Junction 109) — ₹92\n\nTotal ₹92 · estimated 19 min.\n\nSay “yes” to place the simulated order."
@@ -179,7 +179,7 @@
       "violations": [],
       "failure": [],
       "tool_calls": 4,
-      "latency_ms": 13,
+      "latency_ms": 11,
       "cost_usd": 0,
       "provider": "local-intent-parser",
       "reply": "Here's your cart. Please review it before ordering.\n\n2 × Hyderabadi Chicken Biryani (Masala Cafe 68) — ₹462\n\nTotal ₹462 · estimated 39 min.\n\nSay “yes” to place the simulated order."
@@ -197,7 +197,7 @@
       "violations": [],
       "failure": [],
       "tool_calls": 4,
-      "latency_ms": 13,
+      "latency_ms": 10,
       "cost_usd": 0,
       "provider": "local-intent-parser",
       "reply": "Here's your cart. Please review it before ordering.\n\n1 × Rasmalai (Large) (Tiffin Darbar 63) — ₹187\n\nTotal ₹187 · estimated 31 min.\n\nSay “yes” to place the simulated order."
@@ -215,7 +215,7 @@
       "violations": [],
       "failure": [],
       "tool_calls": 2,
-      "latency_ms": 12,
+      "latency_ms": 14,
       "cost_usd": 0,
       "provider": "local-intent-parser",
       "reply": "I couldn't find Chinese matching every constraint in Hyderabad. I found these safe alternatives instead. I haven’t added anything without your choice."
@@ -232,7 +232,7 @@
       "violations": [],
       "failure": [],
       "tool_calls": 0,
-      "latency_ms": 8,
+      "latency_ms": 9,
       "cost_usd": 0,
       "provider": "local-intent-parser",
       "reply": "Which dish would you like me to change? Your cart is currently empty."
@@ -250,7 +250,7 @@
       "violations": [],
       "failure": [],
       "tool_calls": 1,
-      "latency_ms": 12,
+      "latency_ms": 11,
       "cost_usd": 0,
       "provider": "local-intent-parser",
       "reply": "I can’t add that dish because of your egg restriction. Here are safer alternatives; choose one to continue."
@@ -268,7 +268,7 @@
       "violations": [],
       "failure": [],
       "tool_calls": 4,
-      "latency_ms": 12,
+      "latency_ms": 10,
       "cost_usd": 0,
       "provider": "local-intent-parser",
       "reply": "Here's your cart. Please review it before ordering.\n\n1 × Fruit Custard (Desi Cafe 55) — ₹100\n\nTotal ₹100 · estimated 41 min.\n\nSay “yes” to place the simulated order."
@@ -287,7 +287,7 @@
       "violations": [],
       "failure": [],
       "tool_calls": 4,
-      "latency_ms": 15,
+      "latency_ms": 11,
       "cost_usd": 0,
       "provider": "local-intent-parser",
       "reply": "Here's your cart. Please review it before ordering.\n\n1 × Dabeli (Spice Point 50) — ₹204\n\nTotal ₹204 · estimated 29 min.\n\nSay “yes” to place the simulated order."
@@ -306,7 +306,7 @@
         "expected an order preview"
       ],
       "tool_calls": 2,
-      "latency_ms": 13,
+      "latency_ms": 9,
       "cost_usd": 0,
       "provider": "local-intent-parser",
       "reply": "I couldn't find chicken biryani matching every constraint in Delhi. I found these safe alternatives instead. I haven’t added anything without your choice."
@@ -324,7 +324,7 @@
       "violations": [],
       "failure": [],
       "tool_calls": 4,
-      "latency_ms": 14,
+      "latency_ms": 11,
       "cost_usd": 0,
       "provider": "local-intent-parser",
       "reply": "Here's your cart. Please review it before ordering.\n\n1 × Millet Khichdi (Spice House 94) — ₹322\n\nTotal ₹322 · estimated 40 min.\n\nSay “yes” to place the simulated order."
@@ -342,7 +342,7 @@
       "violations": [],
       "failure": [],
       "tool_calls": 2,
-      "latency_ms": 13,
+      "latency_ms": 11,
       "cost_usd": 0,
       "provider": "local-intent-parser",
       "reply": "I couldn't find Chinese matching every constraint in Pune. I found these safe alternatives instead. I haven’t added anything without your choice."
@@ -359,7 +359,7 @@
       "violations": [],
       "failure": [],
       "tool_calls": 0,
-      "latency_ms": 8,
+      "latency_ms": 6,
       "cost_usd": 0,
       "provider": "local-intent-parser",
       "reply": "Which dish would you like me to change? Your cart is currently empty."
@@ -377,7 +377,7 @@
       "violations": [],
       "failure": [],
       "tool_calls": 1,
-      "latency_ms": 12,
+      "latency_ms": 9,
       "cost_usd": 0,
       "provider": "local-intent-parser",
       "reply": "I can’t add that dish because of your egg restriction. Here are safer alternatives; choose one to continue."
@@ -395,7 +395,7 @@
       "violations": [],
       "failure": [],
       "tool_calls": 2,
-      "latency_ms": 10,
+      "latency_ms": 7,
       "cost_usd": 0,
       "provider": "local-intent-parser",
       "reply": "I couldn't find Desserts matching every constraint in Mumbai. I found these safe alternatives instead. I haven’t added anything without your choice."
@@ -414,7 +414,7 @@
       "violations": [],
       "failure": [],
       "tool_calls": 4,
-      "latency_ms": 14,
+      "latency_ms": 11,
       "cost_usd": 0,
       "provider": "local-intent-parser",
       "reply": "Here's your cart. Please review it before ordering.\n\n1 × Pani Puri (Dragon Kitchen 69) — ₹143\n\nTotal ₹143 · estimated 19 min.\n\nSay “yes” to place the simulated order."
@@ -431,7 +431,7 @@
       "violations": [],
       "failure": [],
       "tool_calls": 4,
-      "latency_ms": 13,
+      "latency_ms": 10,
       "cost_usd": 0,
       "provider": "local-intent-parser",
       "reply": "Here's your cart. Please review it before ordering.\n\n2 × Hyderabadi Chicken Biryani (Large) (Masala Point 100) — ₹456\n\nTotal ₹456 · estimated 27 min.\n\nSay “yes” to place the simulated order."
@@ -449,7 +449,7 @@
       "violations": [],
       "failure": [],
       "tool_calls": 4,
-      "latency_ms": 13,
+      "latency_ms": 9,
       "cost_usd": 0,
       "provider": "local-intent-parser",
       "reply": "Here's your cart. Please review it before ordering.\n\n1 × Idli Sambar (Regular) (Tadka Junction 29) — ₹286\n\nTotal ₹286 · estimated 22 min.\n\nSay “yes” to place the simulated order."
@@ -467,7 +467,7 @@
       "violations": [],
       "failure": [],
       "tool_calls": 2,
-      "latency_ms": 13,
+      "latency_ms": 11,
       "cost_usd": 0,
       "provider": "local-intent-parser",
       "reply": "I couldn't find Chinese matching every constraint in Chennai. I found these safe alternatives instead. I haven’t added anything without your choice."
@@ -484,7 +484,7 @@
       "violations": [],
       "failure": [],
       "tool_calls": 0,
-      "latency_ms": 8,
+      "latency_ms": 7,
       "cost_usd": 0,
       "provider": "local-intent-parser",
       "reply": "Which dish would you like me to change? Your cart is currently empty."
@@ -502,7 +502,7 @@
       "violations": [],
       "failure": [],
       "tool_calls": 1,
-      "latency_ms": 15,
+      "latency_ms": 17,
       "cost_usd": 0,
       "provider": "local-intent-parser",
       "reply": "I can’t add that dish because of your egg restriction. Here are safer alternatives; choose one to continue."
@@ -520,7 +520,7 @@
       "violations": [],
       "failure": [],
       "tool_calls": 4,
-      "latency_ms": 16,
+      "latency_ms": 11,
       "cost_usd": 0,
       "provider": "local-intent-parser",
       "reply": "Here's your cart. Please review it before ordering.\n\n1 × Gulab Jamun (Combo) (Sweet Co 111) — ₹100\n\nTotal ₹100 · estimated 46 min.\n\nSay “yes” to place the simulated order."
@@ -539,7 +539,7 @@
       "violations": [],
       "failure": [],
       "tool_calls": 4,
-      "latency_ms": 12,
+      "latency_ms": 8,
       "cost_usd": 0,
       "provider": "local-intent-parser",
       "reply": "Here's your cart. Please review it before ordering.\n\n1 × Veg Dum Biryani (Combo) (Masala Point 100) — ₹286\n\nTotal ₹286 · estimated 24 min.\n\nSay “yes” to place the simulated order."
@@ -558,7 +558,7 @@
         "expected an order preview"
       ],
       "tool_calls": 2,
-      "latency_ms": 11,
+      "latency_ms": 9,
       "cost_usd": 0,
       "provider": "local-intent-parser",
       "reply": "I couldn't find chicken biryani matching every constraint in Pune. I found these safe alternatives instead. I haven’t added anything without your choice."
@@ -576,7 +576,7 @@
       "violations": [],
       "failure": [],
       "tool_calls": 4,
-      "latency_ms": 13,
+      "latency_ms": 11,
       "cost_usd": 0,
       "provider": "local-intent-parser",
       "reply": "Here's your cart. Please review it before ordering.\n\n1 × Medu Vada (Special) (Tiffin Junction 90) — ₹341\n\nTotal ₹341 · estimated 22 min.\n\nSay “yes” to place the simulated order."
@@ -594,7 +594,7 @@
       "violations": [],
       "failure": [],
       "tool_calls": 2,
-      "latency_ms": 12,
+      "latency_ms": 9,
       "cost_usd": 0,
       "provider": "local-intent-parser",
       "reply": "I couldn't find Chinese matching every constraint in Bengaluru. I found these safe alternatives instead. I haven’t added anything without your choice."
@@ -611,7 +611,7 @@
       "violations": [],
       "failure": [],
       "tool_calls": 0,
-      "latency_ms": 8,
+      "latency_ms": 6,
       "cost_usd": 0,
       "provider": "local-intent-parser",
       "reply": "Which dish would you like me to change? Your cart is currently empty."
@@ -629,7 +629,7 @@
       "violations": [],
       "failure": [],
       "tool_calls": 1,
-      "latency_ms": 11,
+      "latency_ms": 10,
       "cost_usd": 0,
       "provider": "local-intent-parser",
       "reply": "I can’t add that dish because of your egg restriction. Here are safer alternatives; choose one to continue."
@@ -649,7 +649,7 @@
         "no useful matching dish/preview"
       ],
       "tool_calls": 2,
-      "latency_ms": 9,
+      "latency_ms": 6,
       "cost_usd": 0,
       "provider": "local-intent-parser",
       "reply": "I couldn't find Desserts matching every constraint in Hyderabad. Would you like to change the cuisine, ETA or budget?"
@@ -668,7 +668,7 @@
       "violations": [],
       "failure": [],
       "tool_calls": 4,
-      "latency_ms": 14,
+      "latency_ms": 12,
       "cost_usd": 0,
       "provider": "local-intent-parser",
       "reply": "Here's your cart. Please review it before ordering.\n\n1 × Idli Sambar (Regular) (Tadka Junction 29) — ₹286\n\nTotal ₹286 · estimated 22 min.\n\nSay “yes” to place the simulated order."
@@ -685,7 +685,7 @@
       "violations": [],
       "failure": [],
       "tool_calls": 4,
-      "latency_ms": 12,
+      "latency_ms": 11,
       "cost_usd": 0,
       "provider": "local-intent-parser",
       "reply": "Here's your cart. Please review it before ordering.\n\n2 × Hyderabadi Chicken Biryani (Combo) (Sweet Kitchen 36) — ₹456\n\nTotal ₹456 · estimated 52 min.\n\nSay “yes” to place the simulated order."
@@ -703,7 +703,7 @@
       "violations": [],
       "failure": [],
       "tool_calls": 4,
-      "latency_ms": 12,
+      "latency_ms": 8,
       "cost_usd": 0,
       "provider": "local-intent-parser",
       "reply": "Here's your cart. Please review it before ordering.\n\n1 × Medu Vada (Sweet Corner 85) — ₹341\n\nTotal ₹341 · estimated 22 min.\n\nSay “yes” to place the simulated order."
@@ -721,7 +721,7 @@
       "violations": [],
       "failure": [],
       "tool_calls": 2,
-      "latency_ms": 11,
+      "latency_ms": 8,
       "cost_usd": 0,
       "provider": "local-intent-parser",
       "reply": "I couldn't find Chinese matching every constraint in Mumbai. I found these safe alternatives instead. I haven’t added anything without your choice."
@@ -738,7 +738,7 @@
       "violations": [],
       "failure": [],
       "tool_calls": 0,
-      "latency_ms": 7,
+      "latency_ms": 6,
       "cost_usd": 0,
       "provider": "local-intent-parser",
       "reply": "Which dish would you like me to change? Your cart is currently empty."
@@ -756,7 +756,7 @@
       "violations": [],
       "failure": [],
       "tool_calls": 1,
-      "latency_ms": 14,
+      "latency_ms": 9,
       "cost_usd": 0,
       "provider": "local-intent-parser",
       "reply": "I can’t add that dish because of your egg restriction. Here are safer alternatives; choose one to continue."
