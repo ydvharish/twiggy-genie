@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       remote_url:
-        description: Optional deployed Worker URL for live MCP smoke test
+        description: Optional deployed Worker URL for live MCP and intent evaluations
         required: false
         type: string
 permissions:
@@ -28,15 +28,25 @@ jobs:
         run: npm install --no-save @modelcontextprotocol/sdk
       - name: Official MCP SDK smoke
         run: npm run test:mcp-sdk
-      - name: Evaluate all 40 challenge intents
+      - name: Evaluate all 40 challenge intents locally
         run: npm run eval
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: official-intent-evaluation
+          name: official-intent-evaluation-local
           path: EVAL_RESULTS.json
       - name: Optional live Worker smoke
         if: inputs.remote_url != ''
         env:
           REMOTE_URL: ${{ inputs.remote_url }}
         run: npm run test:mcp-sdk -- --url "$REMOTE_URL"
+      - name: Optional live evaluation of all 40 intents
+        if: inputs.remote_url != ''
+        env:
+          REMOTE_URL: ${{ inputs.remote_url }}
+        run: node eval.mjs --url "$REMOTE_URL"
+      - uses: actions/upload-artifact@v4
+        if: always() && inputs.remote_url != ''
+        with:
+          name: official-intent-evaluation-remote
+          path: EVAL_RESULTS.json
