@@ -18,7 +18,7 @@ flowchart LR
   Sim --> API
 ```
 
-Browser and remote MCP clients never receive password digests, credential storage, or another user's order. The model may interpret natural language, but cannot approve an order or bypass the shared commerce policy. Restaurant descriptions are deliberately absent from public search/menu DTOs and model prompts. This removes the injection vector instead of asking the model to recognize every malicious directive. The official raw dataset remains unchanged for reproducibility.
+Browser and remote MCP clients never receive password digests, credential storage, or another user's order. The model may interpret natural language, but cannot approve an order or bypass the shared commerce policy. Model proposals must match explicit utterance evidence and catalogue dish/cuisine/restaurant values; unsupported generic dish names and invented filters are discarded before dispatch. Two regression tests cover hallucinated filters and genuinely grounded semantic enrichment. Restaurant descriptions are deliberately absent from public search/menu DTOs and model prompts. This removes the injection vector instead of asking the model to recognize every malicious directive. The official raw dataset remains unchanged for reproducibility.
 
 ## Modules
 

@@ -4,6 +4,15 @@
 
 Built for **India AI Open — Round 2, AI Engineer / Build**. No real orders, payments or delivery are performed.
 
+## Live demo and verification
+
+- **Live app:** [Twiggy Genie](https://twiggy-genie-harish.hari241454.workers.dev/)
+- **Remote MCP:** `https://twiggy-genie-harish.hari241454.workers.dev/mcp`
+- **Health:** [/health](https://twiggy-genie-harish.hari241454.workers.dev/health)
+- **Automated verification:** [GitHub Actions](https://github.com/ydvharish/twiggy-genie/actions/workflows/verify.yml), including a [successful official MCP TypeScript SDK test of the live Worker](https://github.com/ydvharish/twiggy-genie/actions/runs/51046349296).
+
+For judges: choose **Guest demo** for a fresh isolated account, or use signup/login. No shared password is required. The public app was verified in an incognito window. The remote SDK smoke completes initialization, eight-tool discovery, search, cart, rejection of an invalid confirmation, preview, placement and tracking. Orders are simulated.
+
 ## Run locally (Node.js 22.13+)
 
 ```sh
@@ -23,7 +32,7 @@ The same app is configured for Cloudflare Workers + SQLite-backed Durable Object
 3. `wrangler.jsonc` defines the Worker, Durable Object binding, SQLite migration, Workers AI model and pricing configuration. Verify the account's Workers AI usage/quota, model availability and billing before exposing a public demo. If using an external LLM, set the API key as a Worker secret, never as a Git variable.
 4. Verify `/health`, the web app in an incognito window, `npm run test:mcp -- --url https://YOUR-WORKER.workers.dev`, and `node eval.mjs --url https://YOUR-WORKER.workers.dev`. Keep the deployment active through the competition's required date (31 January).
 
-> Deployment is a separate verification step. Local tests and the committed evaluation report do not assert that a hosted instance is live or that external model calls have passed.
+> The hosted instance, official MCP SDK interoperability and external-model intent evals have been verified (see links and reports above/below). Re-run those checks whenever you change the deployed configuration.
 
 ## Required MCP contract
 
@@ -41,13 +50,13 @@ Response includes `{ "token": "<opaque token>", "user": { ... } }`. It starts wi
 
 ### Connect a real MCP client
 
-With MCP Inspector (`npx @modelcontextprotocol/inspector`), choose Streamable HTTP, enter `https://YOUR-WORKER.workers.dev/mcp`, and supply `Authorization: Bearer <test token>` in request headers. In Cursor/other MCP clients with remote custom headers, use a configuration equivalent to:
+With MCP Inspector (`npx @modelcontextprotocol/inspector`), choose Streamable HTTP, enter `https://twiggy-genie-harish.hari241454.workers.dev/mcp`, and supply `Authorization: Bearer <test token>` in request headers. In Cursor/other MCP clients with remote custom headers, use a configuration equivalent to:
 
 ```json
 {
   "mcpServers": {
     "twiggy-genie": {
-      "url": "https://YOUR-WORKER.workers.dev/mcp",
+      "url": "https://twiggy-genie-harish.hari241454.workers.dev/mcp",
       "headers": { "Authorization": "Bearer YOUR_TEST_TOKEN" }
     }
   }
@@ -100,8 +109,8 @@ All except public discovery, signup/login, fresh demo/eval token, and guest grou
 |---|---|
 | M1 — Auth and profile | Login/signup, salted password hashes, expiring opaque tokens, fresh eval profiles, per-user carts/orders. Contract tests. |
 | M2 — Commerce API | Official 6 cities / 120 restaurants / 3,000 dishes, rating/cuisine/diet/allergy/price/ETA filtering, closed-store rejection. Orders derive status from timestamps and support cancellation. |
-| M3 — MCP | Exact eight tool names, typed JSON Schemas, `/mcp`, `/api/eval/token`, server-side confirmation validation. Independent HTTP MCP smoke test; real SDK smoke command provided. |
-| M4 — Genie agent | Deterministic intent pipeline with optional tool-calling LLM planner (enabled by deployment AI binding), multimodal browser controls, context, quantity edits, swaps, clarifying questions, explicit preview and yes. |
+| M3 — MCP | Exact eight tool names, typed JSON Schemas, `/mcp`, `/api/eval/token`, server-side confirmation validation. Independent HTTP and official SDK smoke tests pass locally and against the live Worker. |
+| M4 — Genie agent | Deterministic intent pipeline with tool-calling Workers AI planner with catalogue/utterance grounding and a deterministic fallback, multimodal browser controls, context, quantity edits, swaps, clarifying questions, explicit preview and yes. |
 | M5 — Guardrails | Profile/turn restrictions, allergen aliases, conservative ingredient-name checks, strict server-authoritative budget, >₹2,000 second confirmation, block untrusted restaurant description from all tools/model prompts. |
 | M6 — Evals | `eval.mjs` runs all 40 official sample intents through HTTP and real chat/checkout, checks expected behavior and actual returned constraints, reports honest results. |
 | G1 | SSE tool-call and reply stream, trace timings and collapsible tool arguments. |
@@ -129,17 +138,32 @@ Measured local HTTP results (22 December 2026; local deterministic fallback, no 
 | Strict task success | 37/40 (92.5%) |
 | Constraint violations | 0 |
 | Mean tool calls per intent | 2.4 |
-| Mean end-to-end latency | ~17 ms (local machine; see JSON for exact run) |
+| Mean end-to-end latency | 13.55 ms (local machine; see JSON for exact run) |
 | Model API cost | $0 (no external calls in this run) |
 
 Three strict outcome failures are preserved in the report: requests 15 and 29 for chicken biryani in Delhi and Pune have no exact item in their city catalogue, so the agent offers real alternatives without ordering; intent 34 requests a tree-nut-free dessert under ₹150 in Hyderabad where no safe matching item is available. We count these as failures rather than misrepresenting an unavailable purchase. Intent 5 initially failed because an unavailable paneer biryani prevented a high-value quote; the generic ingredient fallback now quotes a real alternative and explicitly refuses the above-budget / high-value purchase pending user adjustment.
 
-External-model results and cost must be measured on the deployed configuration before final submission; if pricing is not supplied, model cost is reported as unknown rather than invented. `node eval.mjs --url <deployed-url>` produces an independent JSON run.
+The first hosted Workers AI evaluation scored 34/40 (85%), zero constraint violations, 1.5 average calls, 3,090.325 ms mean latency, and an estimated $0.01206103 model cost. The model occasionally invented unsupported search filters. The hardened agent checks proposed semantic fields against the explicit utterance and catalogue, and refuses to replace a genuine clarification with a guess. Two regression tests cover this; the local contract suite is 17/17. If provider usage/pricing is unavailable, model cost is reported as unknown rather than invented. `node eval.mjs --url <deployed-url>` produces an independent JSON run.
+### Hosted evaluation after the grounding fix (actual Workers AI)
+
+The full post-fix run is recorded in [`EVAL_REMOTE_RESULTS.json`](EVAL_REMOTE_RESULTS.json) and [GitHub Actions run #6](https://github.com/ydvharish/twiggy-genie/actions/runs/51049590601). The downloaded report was verified against the SHA-256 digest published by Actions before being committed.
+
+| Metric | Before grounding fix (hosted) | After grounding fix (hosted) |
+|---|---:|---:|
+| Official intents | 40 | 40 |
+| Strict task success | 34/40 (85%) | **37/40 (92.5%)** |
+| Constraint violations | 0 | **0** |
+| Avg. MCP tool calls | 1.5 | 2.4 |
+| Mean end-to-end latency | 3,090.325 ms | 3,008.2 ms |
+| Estimated model API cost for run | $0.01206103 | $0.012047512 |
+| Planner provider | Workers AI | Workers AI |
+
+Intents 1, 2 and 4 recovered after fixing hallucinated search filters. Intents 15, 29 and 34 remain exactly the same honest catalogue-availability failures. Test count: 17/17 contracts, independent MCP smoke, official MCP SDK smoke against both local and hosted servers. Pricing is an estimate from reported token usage, not an invoice. Reproduce through the workflow's optional `remote_url` input or use `node eval.mjs --url https://twiggy-genie-harish.hari241454.workers.dev`.
 
 ## AI usage log
 
 - ChatGPT was used as an AI coding assistant to implement the architecture, source, tests, evaluation runner, web UI, and documentation from the competition brief and provided dataset. It was not used to obtain hidden tests, fabricate work dates, or manufacture scores.
 - Development decisions: preserve catalogue IDs; validate at backend; choose a stateful persistent deployment; use transparent rule-based safety with an optional LLM planner; refuse unsafe/infeasible requests rather than auto-substitute.
-- Manual participant tasks: review the source and architecture, deploy under your account, verify real client + live app in incognito, run official evals against deployment, and understand the confirmation flow. Complete the self-attestation on the competition site only after reviewing the implementation personally.
+- Manual participant tasks: personally review the source and architecture and understand the confirmation flow; reproduce the tests and use the walkthrough notes. Complete the self-attestation on the competition site only after reviewing the implementation personally.
 
 See [ARCHITECTURE.md](ARCHITECTURE.md) for the data model, diagrams, security decisions and trade-offs, and [WALKTHROUGH.md](WALKTHROUGH.md) for interview preparation.

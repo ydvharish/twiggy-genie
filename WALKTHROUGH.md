@@ -26,6 +26,16 @@ The competition assesses both the working project and a 20-minute walkthrough. S
 
 **What would you change next?** Real address geocoding/travel estimates, production identity provider and account verification, per-user database sharding and normalized order history/indexes, provider redundancy, abuse protection, payment and inventory reconciliation, genuine restaurant allergen metadata, broader multilingual voice support. Never remove deterministic confirmation checks.
 
+## Actual live evidence and improvement story
+
+Live URL: https://twiggy-genie-harish.hari241454.workers.dev/ — verified in incognito with a fresh guest, cart preview, explicit yes, and live simulator status update. The official SDK passed against the hosted `/mcp` in Actions run #2 and #6.
+
+- First AI-backed hosted evaluation: 34/40, 0 constraint violations. The planner had invented additional generic dish or cuisine filters and sometimes acted on a vague request.
+- Fix: require every model-proposed semantic field to match utterance evidence and the official catalogue; keep deterministic constraints authoritative. A generic "something spicy" is a spice constraint, not an item name. A vague request stays a clarification.
+- Two regression tests prove that an ungrounded proposal is rejected and grounded semantic enrichment still works. Full local suite: 17/17.
+- Re-run on live Workers AI: 37/40 (92.5%), 0 violations, 2.4 tools/intent, 3,008.2 ms mean latency, estimated $0.012047512 model cost across all 40. The three remaining failures are unavailable exact catalogue dishes or an unavailable safe dessert under the price cap; no unsafe substitution.
+- Evidence: https://github.com/ydvharish/twiggy-genie/actions/runs/51049590601 and `EVAL_REMOTE_RESULTS.json`.
+
 ## Before final submission
 
 - [ ] Public repository created after 21 December 00:00, with genuine progress commits; do not backdate or manufacture activity.
