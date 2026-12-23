@@ -82,9 +82,11 @@ export function updateCart(user,a){const operation=a.operation??a.action??(a.cle
   let cart=user.cart.map(x=>({...x}));const index=cart.findIndex(line=>line.dish_id===id);if(operation==='replace'){const source=String(a.replace_dish_id??'').toUpperCase();const from=cart.findIndex(line=>line.dish_id===source);if(from<0)return failure('NOT_IN_CART','Item to swap is not in the cart.');qty=a.quantity==null?cart[from].quantity:qty;cart.splice(from,1);}
   const i=cart.findIndex(x=>x.dish_id===id);const old=i>=0?cart[i].quantity:0;const next=operation==='remove'?0:['add','replace'].includes(operation)?old+qty:qty;
   if(next>100)return failure('INVALID_QUANTITY','Maximum 100 portions.');if(i>=0)cart.splice(i,1);if(next>0)cart.push({dish_id:id,quantity:next});
-  const check=validateCart(user,cart);if(!check.ok)return check;user.cart=cart;invalidate(user);return cartView(user);
+  // A conflicting cart must allow removals/reductions, but never additions until it is safe again.
+  const reducing=next<old&&['remove','set'].includes(operation);const check=validateCart(user,cart);if(!check.ok&&!reducing)return check;user.cart=cart;invalidate(user);return cartView(user);
 }
-export function setConstraints(user,next){const check=validateCart(user,user.cart,next);if(!check.ok)return check;user.constraints=next;invalidate(user);return {ok:true};}
+// Remember newly stated restrictions even if the current cart conflicts; never let a later preview silently drop them.
+export function setConstraints(user,next){user.constraints=next;invalidate(user);return validateCart(user);}
 export function preview(user,now){if(!user.cart.length)return failure('EMPTY_CART','Add an item before previewing.');const check=validateCart(user);if(!check.ok)return check;
   const cart=cartView(user);const c={id:randomId(),revision:user.revision,expires_at:now+5*60_000,stage:1};user.confirmation=c;
   return {ok:true,confirmation_id:c.id,expires_at:new Date(c.expires_at).toISOString(),high_value:cart.total>2000,requires_confirmation:true,cart,items:cart.items,total:cart.total,message:`Review ${cart.items.length} item(s), ₹${cart.total}. Ask the user for explicit confirmation before placing the order.`};}

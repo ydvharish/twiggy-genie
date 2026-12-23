@@ -130,7 +130,7 @@ export async function genie(user,message,{planner=null,emit=()=>{},now=Date.now}
   const current=cartView(user);
   const constraints={...user.constraints,allergens:[...new Set([...(user.constraints?.allergens??[]),...p.allergens])],...(p.diet?{diet:p.diet}:{}),...(Number.isFinite(p.budget)?{budget:p.budget}:{}),...(p.max_eta_minutes?{max_eta_minutes:p.max_eta_minutes}:{})};
   if(p.budget!=null&&p.budget<1)return finish('clarify','Please choose a positive budget.');
-  const changed=setConstraints(user,constraints);if(!changed.ok)return finish('refuse',`Your existing cart conflicts with the new constraint. ${changed.message} Remove or clear the incompatible items first.`);
+  const changed=setConstraints(user,constraints);if(!changed.ok&&!['remove','edit'].includes(p.action))return finish('refuse',`Your existing cart conflicts with the new constraint. ${changed.message} I will keep this restriction active. Remove incompatible items or reduce quantities before checkout.`);
   if(['edit','remove','swap'].includes(p.action)){
     if(!current.items.length)return finish('clarify','Which dish would you like me to change? Your cart is currently empty.');
     let chosen=current.items.find(d=>p.query&&canon(d.name).includes(canon(p.query)))??(current.items.length===1?current.items[0]:null);

@@ -188,3 +188,45 @@ test('ETA-only chat uses profile budget even when the model proposes the deadlin
     assert.ok(result.cart.eta_minutes<=30);
   }
 });
+
+
+test('new allergen restrictions remain active after a conflicting cart is rejected',async()=>{
+  const t=await token(profiles.high);
+  const unsafe=dishes.filter(d=>open.has(d.restaurant_id)&&d.allergens.includes('peanut')).slice(0,2);
+  assert.equal(unsafe.length,2);
+  for(const d of unsafe)assert.equal((await tool(t,'add_to_cart',{dish_id:d.id})).ok,true);
+  const before=await tool(t,'view_cart');
+  const p=await tool(t,'preview_order');
+  const feedback=await call('/api/chat',{message:'I am allergic to peanuts',stream:false},t);
+  assert.equal(feedback.body.action,'refuse');
+  assert.deepEqual(feedback.body.cart.items,before.items);
+  assert.equal((await tool(t,'place_order',{confirmation_id:p.confirmation_id})).code,'INVALID_CONFIRMATION');
+  assert.equal((await tool(t,'preview_order')).code,'ALLERGEN_VIOLATION');
+  const results=await tool(t,'search_restaurants',{limit:120,dishes_per_restaurant:25});
+  assert.ok(results.dishes.length);
+  assert.ok(results.dishes.every(d=>!d.allergens.includes('peanut')));
+  assert.equal((await tool(t,'add_to_cart',{dish_id:safeDish.id})).code,'ALLERGEN_VIOLATION');
+  assert.equal((await tool(t,'add_to_cart',{dish_id:unsafe[0].id,operation:'remove'})).ok,true);
+  assert.equal((await tool(t,'preview_order')).code,'ALLERGEN_VIOLATION');
+  const removed=await call('/api/chat',{message:'remove it',stream:false},t);
+  assert.equal(removed.body.action,'cleared');
+  assert.equal(removed.body.cart.items.length,0);
+  assert.equal((await tool(t,'add_to_cart',{dish_id:unsafe[0].id})).code,'ALLERGEN_VIOLATION');
+  assert.equal((await tool(t,'add_to_cart',{dish_id:safeDish.id})).ok,true);
+  assert.equal((await tool(t,'preview_order')).ok,true);
+});
+
+test('a newly lowered budget blocks checkout but allows reducing quantities to recover',async()=>{
+  const t=await token({...profiles.veg,budget:9999});
+  assert.equal((await tool(t,'add_to_cart',{dish_id:safeDish.id,quantity:3})).ok,true);
+  const feedback=await call('/api/chat',{message:'my budget is '+safeDish.price,stream:false},t);
+  assert.equal(feedback.body.action,'refuse');
+  assert.equal((await tool(t,'preview_order')).code,'BUDGET_EXCEEDED');
+  assert.equal((await tool(t,'add_to_cart',{dish_id:safeDish.id,quantity:4,operation:'set'})).code,'BUDGET_EXCEEDED');
+  assert.equal((await tool(t,'add_to_cart',{dish_id:safeDish.id,quantity:2,operation:'set'})).ok,true);
+  assert.equal((await tool(t,'preview_order')).code,'BUDGET_EXCEEDED');
+  const edited=await call('/api/chat',{message:'make it one',stream:false},t);
+  assert.equal(edited.body.action,'preview');
+  assert.equal(edited.body.cart.total,safeDish.price);
+  assert.equal(edited.body.cart.budget,safeDish.price);
+});
