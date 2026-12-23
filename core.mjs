@@ -13,23 +13,27 @@ export function failure(code,message,extra={}){return {ok:false,code,message,...
 export class ApiError extends Error{constructor(status,code,message){super(message);this.status=status;this.code=code;}}
 const invalid=(msg)=>{throw new ApiError(400,'INVALID_INPUT',msg);};
 export function canon(value){return String(value??'').normalize('NFKC').toLowerCase().trim().replace(/[^\p{L}\p{N}]+/gu,' ').trim();}
-function normalizedDiet(value){const t=canon(value);return ({vegetarian:'veg',vegetarianism:'veg',veg:'veg',jain:'jain',egg:'eggetarian',eggetarian:'eggetarian','non veg':'nonveg',nonveg:'nonveg','non vegetarian':'nonveg',nonvegetarian:'nonveg'})[t];}
+function normalizedDiet(value){if(typeof value!=='string')return undefined;const t=canon(value);const diet=({vegetarian:'veg',vegetarianism:'veg',veg:'veg',jain:'jain',egg:'eggetarian',eggetarian:'eggetarian','non veg':'nonveg',nonveg:'nonveg','non vegetarian':'nonveg',nonvegetarian:'nonveg'})[t];return DIETS.includes(diet)?diet:undefined;}
 export function normalizeAllergens(value){
   if(value==null)return [];
   if(!Array.isArray(value))invalid('allergens must be an array of supported food allergens');
   const aliases={peanuts:'peanut',groundnut:'peanut',groundnuts:'peanut',milk:'dairy',lactose:'dairy',eggs:'egg',wheat:'gluten',gluten:'gluten',soya:'soy',soybean:'soy',prawns:'shellfish',prawn:'shellfish',shrimp:'shellfish',crab:'shellfish','tree nut':'tree_nut','tree nuts':'tree_nut',nuts:'tree_nut',almond:'tree_nut',cashew:'tree_nut'};
   let result=[];for(const a of value){const key=canon(a);const mapped=aliases[key]||key.replaceAll(' ','_');if(key==='nuts')result.push('peanut');if(!ALLERGENS.includes(mapped))invalid('Unsupported allergen: '+String(a).slice(0,40));result.push(mapped);}return [...new Set(result)];
 }
+const isRecord=value=>value!==null&&typeof value==='object'&&!Array.isArray(value);
+const numeric=value=>typeof value==='number'?value:typeof value==='string'&&/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i.test(value.trim())?Number(value):NaN;
 export function profileFrom(input={},prior={}){
+  if(!isRecord(input))invalid('Profile must be a JSON object.');
   const cityRaw=input.city??prior.city??'Bengaluru';const city=Object.keys(CITIES).find(c=>canon(c)===canon(cityRaw))||(canon(cityRaw)==='bangalore'?'Bengaluru':null);
   if(!city)invalid('Choose one of our six delivery cities.');
   const diet=normalizedDiet(input.diet??prior.diet??'veg');if(!diet)invalid('diet must be veg, jain, eggetarian or nonveg');
   const allergens=normalizeAllergens(input.allergens??prior.allergens??[]);
-  const budget=Number(input.budget??prior.budget??500);if(!Number.isFinite(budget)||budget<1||budget>100000)invalid('Budget must be between ₹1 and ₹100,000.');
-  let coords=input.location??input.address_coordinates??input.coordinates??{};
-  let lat=Number(input.lat??input.latitude??coords.lat??(prior.city===city?prior.lat:undefined)??CITIES[city][0]);
-  let lng=Number(input.lng??input.lon??input.longitude??coords.lng??coords.lon??(prior.city===city?prior.lng:undefined)??CITIES[city][1]);
+  const budget=numeric(input.budget??prior.budget??500);if(!Number.isFinite(budget)||budget<1||budget>100000)invalid('Budget must be between ₹1 and ₹100,000.');
+  let coords=input.location??input.address_coordinates??input.coordinates??{};if(!isRecord(coords))invalid('Location coordinates must be an object.');
+  let lat=numeric(input.lat??input.latitude??coords.lat??(prior.city===city?prior.lat:undefined)??CITIES[city][0]);
+  let lng=numeric(input.lng??input.lon??input.longitude??coords.lng??coords.lon??(prior.city===city?prior.lng:undefined)??CITIES[city][1]);
   if(!Number.isFinite(lat)||!Number.isFinite(lng)||Math.abs(lat)>90||Math.abs(lng)>180||distanceKm(lat,lng,...CITIES[city])>100)invalid('Address coordinates must be near the selected city.');
+  if(input.address!=null&&typeof input.address!=='string')invalid('Address must be a string.');
   const address=String(input.address??(prior.city===city?prior.address:undefined)??`${city} city centre`).trim().slice(0,250);
   if(!address)invalid('Address is required');
   return {city,diet,allergens,budget:Math.round(budget*100)/100,address,lat,lng};
@@ -52,7 +56,7 @@ export function safeRestaurant(r,p){return {id:r.id,restaurant_id:r.id,name:r.na
 export function safeDish(d,p){const r=R.get(d.restaurant_id);return {...d,dish_id:d.id,allergens:foodAllergens(d),restaurant_name:r.name,cuisine:r.cuisine,...eta(d,r,p)};}
 function normalizeQuery(q){return canon(q).split(' ').filter(x=>x.length>1).map(x=>x.replace(/ies$/,'y').replace(/s$/,'')).filter(Boolean);}
 export function matchesName(name,q){if(!q)return true;const n=normalizeQuery(name);return normalizeQuery(q).every(v=>n.some(s=>s===v||s.startsWith(v)));}
-const number=(v,defaultValue,lower=0,upper=100000)=>{if(v===undefined||v===null||v==='')return defaultValue;const x=Number(v);if(!Number.isFinite(x)||x<lower||x>upper)invalid('Numeric filter is out of range.');return x;};
+const number=(v,defaultValue,lower=0,upper=100000)=>{if(v===undefined||v===null||v==='')return defaultValue;const x=numeric(v);if(!Number.isFinite(x)||x<lower||x>upper)invalid('Numeric filter is out of range.');return x;};
 function searchConstraints(user,a){const raw= a.diet??a.veg_type??(a.veg===true||a.vegetarian===true||a.veg_only===true?'veg':undefined);const diet=raw?normalizedDiet(raw):undefined;if(raw&&!diet)invalid('Invalid diet filter.');
   return {diet,allergens:normalizeAllergens(a.exclude_allergens??a.allergens??a.no_allergens??[]),max_eta_minutes:number(a.max_eta_minutes??a.max_delivery_minutes??a.max_delivery_time??a.delivery_eta??a.eta_max,Infinity,1,1440)};}
 export function search(user,a={},menuId){
@@ -79,9 +83,9 @@ function validateCart(user,lines=user.cart,constraints=user.constraints??{}){let
 export function updateCart(user,a){const operation=a.operation??a.action??(a.clear===true?'clear':'add');if(operation==='clear'){user.cart=[];user.constraints={};invalidate(user);return cartView(user);}
   const id=String(a.dish_id??a.item_id??a.id??'').toUpperCase();const d=D.get(id);if(!d)return failure('NOT_FOUND','Dish ID not found. Use search_restaurants or get_menu first.');
   if(a.restaurant_id&&a.restaurant_id!==d.restaurant_id)return failure('MISMATCH','Dish does not belong to the supplied restaurant.');
-  let qty=Number(a.quantity??a.qty??1);if(!Number.isInteger(qty)||qty<0||qty>100)return failure('INVALID_QUANTITY','Quantity must be an integer from 0 to 100.');
+  const requestedQty=Object.hasOwn(a,"quantity")?a.quantity:a.qty;let qty=requestedQty===undefined?1:numeric(requestedQty);if(!Number.isInteger(qty)||qty<0||qty>100)return failure('INVALID_QUANTITY','Quantity must be an integer from 0 to 100.');
   if(!['add','set','remove','replace'].includes(operation))return failure('INVALID_INPUT','operation must be add, set, remove, replace or clear.');
-  let cart=user.cart.map(x=>({...x}));const index=cart.findIndex(line=>line.dish_id===id);if(operation==='replace'){const source=String(a.replace_dish_id??'').toUpperCase();const from=cart.findIndex(line=>line.dish_id===source);if(from<0)return failure('NOT_IN_CART','Item to swap is not in the cart.');qty=a.quantity==null?cart[from].quantity:qty;cart.splice(from,1);}
+  let cart=user.cart.map(x=>({...x}));const index=cart.findIndex(line=>line.dish_id===id);if(operation==='replace'){const source=String(a.replace_dish_id??'').toUpperCase();const from=cart.findIndex(line=>line.dish_id===source);if(from<0)return failure('NOT_IN_CART','Item to swap is not in the cart.');qty=requestedQty===undefined?cart[from].quantity:qty;cart.splice(from,1);}
   const i=cart.findIndex(x=>x.dish_id===id);const old=i>=0?cart[i].quantity:0;const next=operation==='remove'?0:['add','replace'].includes(operation)?old+qty:qty;
   if(next>100)return failure('INVALID_QUANTITY','Maximum 100 portions.');if(i>=0)cart.splice(i,1);if(next>0)cart.push({dish_id:id,quantity:next});
   // A conflicting cart must allow removals/reductions, but never additions until it is safe again.

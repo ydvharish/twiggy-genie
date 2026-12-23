@@ -444,3 +444,34 @@ test('price and ETA sorting rank the whole catalogue before applying restaurant 
     assert.equal(menu.dishes[0].id,top.dishes[0].id);
   }
 });
+
+test('invalid typed quantities and numeric filters cannot silently coerce or alter a cart',async()=>{
+  const t=await token(profiles.high);
+  await tool(t,'add_to_cart',{dish_id:safeDish.id,quantity:2});
+  const before=await tool(t,'view_cart');
+  for(const quantity of [true,[],[2],{},'',null,'0x2',1.5,-1]){
+    const result=await tool(t,'add_to_cart',{dish_id:safeDish.id,operation:'set',quantity});
+    assert.equal(result.code,'INVALID_QUANTITY',JSON.stringify(quantity));
+    assert.deepEqual(await tool(t,'view_cart'),before);
+  }
+  for(const max_price of [true,[],[99],{},'0xFFFF']){
+    assert.equal((await tool(t,'search_restaurants',{max_price})).code,'INVALID_INPUT');
+  }
+  const g=(await call('/api/group',{},t)).body;
+  assert.equal((await call('/api/group/'+g.id+'/items',{dish_id:safeDish.id,quantity:null})).status,400);
+  assert.deepEqual(await tool(t,'view_cart'),before);
+  const result=await tool(t,'add_to_cart',{dish_id:safeDish.id,operation:'replace',replace_dish_id:safeDish.id,qty:3});
+  assert.equal(result.items[0].quantity,3);
+  assert.equal((await call('/api/restaurants?max_price=250',undefined,t,'GET')).status,200);
+});
+
+test('malformed profile shapes and inherited diet names are rejected without overwriting the profile',async()=>{
+  const t=await token(profiles.high);
+  const before=(await call('/api/profile',undefined,t,'GET')).body;
+  for(const input of [{diet:'constructor'},{budget:true},{budget:[100]},{location:[]},{address:{}},{lat:false}]){
+    const res=await call('/api/profile',input,t,'PATCH');
+    assert.equal(res.status,400,JSON.stringify(input));
+    assert.deepEqual((await call('/api/profile',undefined,t,'GET')).body,before);
+  }
+  assert.equal((await call('/api/auth/signup',{email:'shape@example.test',password:'long-enough',name:'Shape',profile:'wrong'})).status,400);
+});
