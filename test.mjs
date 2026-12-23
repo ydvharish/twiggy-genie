@@ -119,3 +119,14 @@ test('grounded LLM semantic search can enrich an otherwise unparsed food request
   const t=(await request('/api/eval/token',{city:'Mumbai',diet:'veg',budget:800})).token;
   const r=await request('/api/chat',{message:'chaat please',stream:false},t);assert.equal(r.metrics.provider,'mock-model');assert.equal(r.action,'alternative');assert.ok(r.options.length);assert.ok(r.options.every(d=>/chaat/i.test(d.name)));
 });
+
+test('coordinated allergy restrictions are recognized without banning unrelated foods', async()=>{
+  const {parseIntent}=await import('./agent.mjs');
+  for(const [message,expected] of [
+    ['Order food without peanuts, eggs and dairy',['peanut','egg','dairy']],
+    ['Find dinner; allergic to shellfish or soy',['shellfish','soy']],
+    ['Show nut-free desserts',['peanut','tree_nut']],
+    ['Show paneer with no peanuts',['peanut']],
+    ['Recommend food with cashew and no milk',['dairy']],
+  ]) assert.deepEqual([...parseIntent(message).allergens].sort(),expected.sort(),message);
+});

@@ -5,9 +5,22 @@ const esc=s=>s.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
 const includes=(str,word)=>new RegExp('(?:^|\\s)'+esc(canon(word))+'(?:s|es)?(?:$|\\s)','iu').test(str);
 const num=(x)=>/^\d+$/.test(x??'')?Number(x):quantityWords[x]??null;
 const allergenWords={peanut:['peanut','peanuts','groundnut','groundnuts','moongfali'],dairy:['dairy','milk','doodh','lactose'],egg:['egg','eggs','anda'],gluten:['gluten','wheat','maida'],shellfish:['shellfish','prawn','prawns','shrimp','crab'],soy:['soy','soya','soybean'],tree_nut:['tree nut','tree nuts','cashew','almond','nuts']};
-function allergyFilters(t){const result=[];for(const [a,words] of Object.entries(allergenWords))for(const w of words){const k=esc(w);if(new RegExp('(?:no|without|avoid|allergic to|allergy to|allergic|exclude|bina|nahi)\\s+(?:any\\s+)?'+k+'(?:\\b|$)|'+k+'\\s+free|'+k+'\\s+allergy','i').test(t)){result.push(a);break;}}return [...new Set(result)];}
+const allergyAliases=new Map(Object.entries(allergenWords).flatMap(([a,words])=>words.map(w=>[w,[a]])));
+allergyAliases.set('nut',['peanut','tree_nut']);allergyAliases.set('nuts',['peanut','tree_nut']);
+const allergenWord='\\b(?:'+[...allergyAliases.keys()].sort((a,b)=>b.length-a.length).map(esc).join('|')+')\\b';
+function allergyFilters(message){
+  // Preserve commas so a single exclusion can cover a coordinated list.
+  const t=String(message).normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N},]+/gu,' ').trim();
+  const result=new Set();const add=value=>{for(const match of value.matchAll(new RegExp(allergenWord,'gi')))for(const a of allergyAliases.get(match[0])??[])result.add(a);};
+  const separator='(?:\\s*,\\s*(?:(?:and|or)\\s+)?|\\s+(?:and|or)\\s+)';
+  const list=allergenWord+'(?:'+separator+'(?:any\\s+)?'+allergenWord+')*';
+  const prefixed=new RegExp('\\b(?:no|without|avoid|allergic to|allergy to|allergic|exclude|cannot eat|can t eat|bina|nahi)\\s+(?:any\\s+)?('+list+')','gi');
+  for(const match of t.matchAll(prefixed))add(match[1]);
+  for(const match of t.matchAll(new RegExp('('+allergenWord+')\\s+(?:free|allergy)\\b','gi')))add(match[1]);
+  return [...result];
+}
 export function parseIntent(message){
-  const t=canon(message);const p={action:'order',query:'',restaurant_name:'',cuisine:'',quantity:1,allergens:allergyFilters(t)};
+  const t=canon(message);const p={action:'order',query:'',restaurant_name:'',cuisine:'',quantity:1,allergens:allergyFilters(message)};
   if(/^(yes|y|yeah|yep|confirm|confirmed|place it|place the order|go ahead|haan|han|ha|ji haan|हाँ|हां)( please| place (the |my )?order| confirm| go ahead| kar do| karo)?$/.test(t))return {...p,action:'confirm'};
   if(/^(no|nah|not now|no thanks|nahi|नहीं|cancel checkout|don t order)$/.test(t))return {...p,action:'decline'};
   if(/\b(cancel|cancel karo|रद्द)\b/.test(t)&&!/cart/.test(t))return {...p,action:'cancel',order_id:message.match(/TG-[a-f0-9]+/i)?.[0]?.toUpperCase()};
