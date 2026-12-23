@@ -8,7 +8,7 @@ export class MemoryStore {
   async put(k, v) { this.map.set(k, structuredClone(v)); }
   async delete(k) { this.map.delete(k); }
 }
-const encoder=new TextEncoder();const decoder=new TextDecoder();
+const encoder=new TextEncoder();
 const hex=bytes=>Array.from(new Uint8Array(bytes),b=>b.toString(16).padStart(2,'0')).join('');
 const hash=async value=>hex(await crypto.subtle.digest('SHA-256',encoder.encode(value)));
 async function passwordHash(password,salt){const key=await crypto.subtle.importKey('raw',encoder.encode(password),'PBKDF2',false,['deriveBits']);return hex(await crypto.subtle.deriveBits({name:'PBKDF2',hash:'SHA-256',salt:encoder.encode(salt),iterations:100000},key,256));}
@@ -16,7 +16,14 @@ function timingSafe(a,b){if(typeof a!=='string'||typeof b!=='string'||a.length!=
 function json(body,status=200,headers={}){return Response.json(body,{status,headers:{'Cache-Control':'no-store','X-Content-Type-Options':'nosniff',...headers}});}
 function err(status,code,message){throw new ApiError(status,code,message);}
 function isObject(value){return value!==null&&typeof value==='object'&&!Array.isArray(value);}
-async function rawBody(req){if(Number(req.headers.get('content-length'))>65536)err(413,'BODY_TOO_LARGE','Request too large.');const bytes=await req.arrayBuffer();if(bytes.byteLength>65536)err(413,'BODY_TOO_LARGE','Request too large.');return decoder.decode(bytes);}
+async function rawBody(req){
+  const limit=65536;
+  if(Number(req.headers.get('content-length'))>limit){void req.body?.cancel().catch(()=>{});err(413,'BODY_TOO_LARGE','Request too large.');}
+  if(!req.body)return '';
+  const reader=req.body.getReader(),decoder=new TextDecoder();let length=0,raw='';
+  try{while(true){const {done,value}=await reader.read();if(done)return raw+decoder.decode();length+=value.byteLength;if(length>limit){void reader.cancel().catch(()=>{});err(413,'BODY_TOO_LARGE','Request too large.');}raw+=decoder.decode(value,{stream:true});}}
+  finally{reader.releaseLock();}
+}
 async function body(req){const raw=await rawBody(req);try{const data=JSON.parse(raw||'{}');if(!isObject(data))throw Error();return data;}catch{err(400,'INVALID_JSON','Expected a JSON object.');}}
 function identity(user){return {id:user.id,name:user.name,email:user.email,profile:user.profile};}
 function sse(perform){let cancelled=false;return new Response(new ReadableStream({start(controller){const emit=(name,data)=>{if(!cancelled){try{controller.enqueue(encoder.encode(`event: ${name}\ndata: ${JSON.stringify(data)}\n\n`));}catch{cancelled=true;}}};Promise.resolve().then(()=>perform(emit,()=>cancelled)).catch(e=>emit('error',{message:e instanceof ApiError?e.message:'Unexpected error. Try again.'})).finally(()=>{if(!cancelled)try{controller.close();}catch{}});},cancel(){cancelled=true;}}),{headers:{'Content-Type':'text/event-stream; charset=utf-8','Cache-Control':'no-cache, no-transform','X-Accel-Buffering':'no','X-Content-Type-Options':'nosniff'}});}

@@ -504,3 +504,27 @@ test('reopening group invitations reuses the revocable link until it expires',as
   assert.notEqual(renewed.id,replacement.id);
   assert.equal((await req('/api/group/'+renewed.id,undefined,undefined,'GET')).status,200);
 });
+
+test('oversized streaming requests are cancelled before the full payload is buffered',async()=>{
+  const t=await token(profiles.high);
+  let chunks=0,cancelled=false;
+  const source=new ReadableStream({
+    pull(controller){
+      chunks++;
+      if(chunks===100)controller.close();
+      else controller.enqueue(new Uint8Array(16_384).fill(32));
+    },
+    cancel(){cancelled=true;}
+  });
+  const response=await app.fetch(new Request('http://localhost/mcp',{method:'POST',headers:{Authorization:'Bearer '+t,'Content-Type':'application/json'},body:source,duplex:'half'}));
+  assert.equal(response.status,413);
+  assert.equal((await response.json()).code,'BODY_TOO_LARGE');
+  assert.equal(cancelled,true);
+  assert.ok(chunks<=7,'The reader must stop soon after exceeding the limit, pulled '+chunks);
+  const address='Delivery near Café 漢';
+  const bytes=new TextEncoder().encode(JSON.stringify({address}));
+  const split=new ReadableStream({start(controller){for(const byte of bytes)controller.enqueue(Uint8Array.of(byte));controller.close();}});
+  const valid=await app.fetch(new Request('http://localhost/api/profile',{method:'PATCH',headers:{Authorization:'Bearer '+t,'Content-Type':'application/json'},body:split,duplex:'half'}));
+  assert.equal(valid.status,200);
+  assert.equal((await valid.json()).address,address);
+});
