@@ -153,3 +153,38 @@ test('a replacement exceeding budget after merging cart lines is rejected atomic
   assert.equal(replaced.quoted_total,684);
   assert.deepEqual(await tool(t,'view_cart'),before);
 });
+
+
+test('delivery deadlines are not parsed as budgets, regardless of constraint order',async()=>{
+  const {parseIntent}=await import('./agent.mjs');
+  for(const [message,budget,eta] of [
+    ['Order vegetarian food under 30 minutes',undefined,30],
+    ['Order food under 30min',undefined,30],
+    ['Order food under 30-minute delivery, within 250',250,30],
+    ['Order spicy food within 30 min under Rs. 250',250,30],
+    ['Order food under 300 within 30 minutes',300,30],
+    ['Order vegetarian food within 30 minutes, budget of 450',450,30],
+    ['Order veg food under 30 minutes, \u20B9350 or less',350,30],
+    ['Order food below 45 mins, budget of 1,250',1250,45],
+    ['Order food up to 30 minutes, under 500',500,30],
+    ['Order food in under 30 minutes, under 300',300,30],
+    ['Order food under 300.50',300.50,undefined],
+  ]){
+    const p=parseIntent(message);
+    assert.equal(p.budget,budget,message);
+    assert.equal(p.max_eta_minutes,eta,message);
+  }
+});
+
+test('ETA-only chat uses profile budget even when the model proposes the deadline as a price',async()=>{
+  const planner=async()=>({plan:{action:'order',budget:30,max_eta_minutes:30},usage:{provider:'mock-model',input_tokens:10,output_tokens:10,cost_usd:0}});
+  const a=createApp(new MemoryStore(),{planner});
+  const request=async(path,body,t)=>{const r=await a.fetch(new Request('http://localhost'+path,{method:'POST',headers:{'Content-Type':'application/json',...(t?{Authorization:'Bearer '+t}:{})},body:JSON.stringify(body)}));return r.json();};
+  for(const message of ['order vegetarian food under 30 minutes','order vegetarian food within 30 min']){
+    const t=(await request('/api/eval/token',profiles.veg)).token;
+    const result=await request('/api/chat',{message,stream:false},t);
+    assert.equal(result.action,'preview',message);
+    assert.ok(result.cart.total>30&&result.cart.total<=profiles.veg.budget);
+    assert.ok(result.cart.eta_minutes<=30);
+  }
+});

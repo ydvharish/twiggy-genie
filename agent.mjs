@@ -34,8 +34,9 @@ export function parseIntent(message){
   else if(/\b(make it|make that|change quantity|quantity to|kar do|kardo)\b/.test(t))p.action='edit';
   else if(/^(show|find|search|suggest|recommend|what|which|list|browse)\b/.test(t))p.action='recommend';
   const qty=t.match(/\b(?:order|get me|add|want|make it|make that|quantity to|for|give me|need)\s+(\d+|one|two|three|four|five|six|seven|eight|nine|ten|ek|do|teen|chaar|paanch)\b/i)||t.match(/\b(\d+|one|two|three|four|five|six|seven|eight|nine|ten)\s+(?:portions?|plates?|servings?|people|persons?)\b/);if(qty)p.quantity=Math.min(100,num(qty[1])??1);
-  const price=message.match(/(?:under|below|within|maximum|max|budget(?: of| is)?|less than|upto|up to|not over|तक)\s*(?:₹|rs\.?|inr)?\s*([\d,]+(?:\.\d+)?)/i)||message.match(/(?:₹|rs\.?|inr)\s*([\d,]+)\s*(?:budget|or less|se kam|tak)/i);if(price)p.budget=Number(price[1].replaceAll(',',''));
-  const eta=t.match(/(?:in|within|under|before|max)\s+(\d+)\s+(?:min|mins|minutes)\b/);if(eta)p.max_eta_minutes=Number(eta[1]);
+  // Time and money share qualifiers such as "under" and "within". Skip minute values and keep looking for a price.
+  const price=[...message.matchAll(/(?:under|below|within|maximum|max|budget(?: of| is)?|less than|upto|up to|not over|तक)\s*(?:₹|rs\.?|inr)?\s*([\d,]+(?:\.\d+)?)/gi)].find(m=>!/^\s*(?:-\s*)?(?:minutes?|mins?)\b/i.test(message.slice(m.index+m[0].length)))||message.match(/(?:₹|rs\.?|inr)\s*([\d,]+)\s*(?:budget|or less|se kam|tak)/i);if(price)p.budget=Number(price[1].replaceAll(',',''));
+  const eta=t.match(/\b(?:in|within|under|below|before|max(?:imum)?|less than|up to|upto|not over)\s+(\d+)\s*(?:minutes?|mins?)\b/);if(eta)p.max_eta_minutes=Number(eta[1]);
   if(/\b(jain|जैन)\b/.test(t))p.diet='jain';else if(/\b(vegetarian|veg|shakahari|शाकाहारी)\b/.test(t)&&!/\bnon veg\b/.test(t))p.diet='veg';else if(/\beggetarian\b/.test(t))p.diet='eggetarian';
   if(/\b(spicy|teekha|tikha|मसालेदार)\b/.test(t)&&!/\b(less spicy|not spicy|non spicy|mild|kam teekha)\b/.test(t))p.min_spice=4;
   if(/\b(less spicy|not spicy|mild|milder|kam teekha|light)\b/.test(t))p.max_spice=3;
@@ -84,7 +85,7 @@ function mergePlan(base,model,message){const p={...base};if(!model||typeof model
   // Numeric values may only supplement the deterministic parser if the
   // utterance actually contains the relevant figure and unit/intent marker.
   const hasNumber=n=>Number.isFinite(n)&&new RegExp('(?:^|\\s)'+esc(String(n))+'(?:$|\\s)').test(t);
-  if(p.budget==null&&hasNumber(model.budget)&&/\b(budget|rupees|rs|inr|cost|price|under|below|within|afford)\b/.test(t)&&!/\bminutes?\b/.test(t))p.budget=model.budget;
+  if(p.budget==null&&hasNumber(model.budget)&&/\b(budget|rupees|rs|inr|cost|price|under|below|within|afford)\b/.test(t)&&!/\b(?:minutes?|mins?)\b/.test(t))p.budget=model.budget;
   if(p.max_eta_minutes==null&&hasNumber(model.max_eta_minutes)&&/\b(minutes|minute|mins|min)\b/.test(t))p.max_eta_minutes=model.max_eta_minutes;
   if(p.min_spice==null&&Number.isInteger(model.min_spice)&&model.min_spice>=1&&model.min_spice<=5&&/\b(fiery|hot|chatpata|teekha|tikha)\b/.test(t)&&p.max_spice==null)p.min_spice=model.min_spice;
   if(p.max_spice==null&&Number.isInteger(model.max_spice)&&model.max_spice>=1&&model.max_spice<=5&&/\b(mild|milder|not spicy|less spicy|light)\b/.test(t)&&p.min_spice==null)p.max_spice=model.max_spice;
