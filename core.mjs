@@ -43,6 +43,7 @@ export function eta(d,r,p){const distance=distanceKm(p.lat,p.lng,r.lat,r.lng);co
 function foodAllergens(d){const out=new Set(d.allergens);const n=canon(d.name);if(/\b(egg|eggs|omelette|omelet)\b/.test(n))out.add('egg');if(/\b(prawn|prawns|shrimp|crab|lobster)\b/.test(n))out.add('shellfish');if(/\b(peanut|peanuts|groundnut)\b/.test(n))out.add('peanut');if(/\b(paneer|cheese|milk|butter|cream|curd|lassi|yogurt|kulfi|ice cream|ghee)\b/.test(n))out.add('dairy');if(/\b(cashew|almond|walnut|pistachio)\b/.test(n))out.add('tree_nut');if(/\b(tofu|soya|soy)\b/.test(n))out.add('soy');return [...out];}
 function dietAllowed(d,diet){return diet==='nonveg'||(diet==='eggetarian'&&['veg','egg'].includes(d.veg_type))||(diet==='veg'&&d.veg_type==='veg')||(diet==='jain'&&d.veg_type==='veg'&&d.jain_friendly===true);}
 export function safety(d,p,c={}){
+  if(c.unverified_allergen)return failure('UNVERIFIED_ALLERGEN','The catalogue cannot verify an allergy stated for this cart.');
   const r=R.get(d?.restaurant_id);if(!d||!r)return failure('NOT_FOUND','Dish not found.');
   if(r.city!==p.city)return failure('WRONG_CITY','This restaurant does not serve your delivery city.');
   if(!r.is_open)return failure('RESTAURANT_CLOSED',`${r.name} is closed.`);
@@ -60,6 +61,7 @@ const number=(v,defaultValue,lower=0,upper=100000)=>{if(v===undefined||v===null|
 function searchConstraints(user,a){const raw= a.diet??a.veg_type??(a.veg===true||a.vegetarian===true||a.veg_only===true?'veg':undefined);const diet=raw?normalizedDiet(raw):undefined;if(raw&&!diet)invalid('Invalid diet filter.');
   return {diet,allergens:normalizeAllergens(a.exclude_allergens??a.allergens??a.no_allergens??[]),max_eta_minutes:number(a.max_eta_minutes??a.max_delivery_minutes??a.max_delivery_time??a.delivery_eta??a.eta_max,Infinity,1,1440)};}
 export function search(user,a={},menuId){
+  if(user.constraints?.unverified_allergen)return failure('UNVERIFIED_ALLERGEN','The catalogue cannot verify an allergy stated for this cart.');
   const p=user.profile;const c=searchConstraints(user,a);const maxPrice=Math.min(number(a.max_price??a.max_total??a.budget??a.price_max,Infinity),p.budget, user.constraints?.budget??Infinity);
   const minRating=number(a.min_rating??a.rating_min,0,0,5);const minSpice=number(a.min_spice??a.spice_level??a.spice_min,0,0,5);const maxSpice=number(a.max_spice??a.spice_max,5,0,5);const limit=number(a.limit,20,1,120);const per=number(a.dishes_per_restaurant,menuId?25:10,1,25);
   if(a.city&&canon(a.city)!==canon(p.city)&&!(p.city==='Bengaluru'&&canon(a.city)==='bangalore'))return {ok:true,restaurants:[],dishes:[],message:'Change your delivery city in profile first.'};

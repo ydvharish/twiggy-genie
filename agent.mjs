@@ -19,8 +19,27 @@ function allergyFilters(message){
   for(const match of t.matchAll(new RegExp('('+allergenWord+')\\s+(?:free|allergy)\\b','gi')))add(match[1]);
   return [...result];
 }
+// An explicit allergy that cannot be mapped to the catalogue's seven supported
+// allergen categories must never be silently ignored.
+function hasUnverifiedAllergy(message){
+  const t=String(message).normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N},.!?;]+/gu,' ').trim();
+  const known=new RegExp('^(?:any\\s+)?'+allergenWord,'i');
+  const clause=/^(?:i\b|we\b|please\b|order\b|preview\b|checkout\b|review\b|want\b|need\b|under\b|within\b|give\b|get\b|show\b|find\b|recommend\b|make\b|no\b|without\b)/i;
+  for(const claim of t.matchAll(/\b(?:allergic to|allergy to|allergic)\s+/gi)){
+    let tail=t.slice(claim.index+claim[0].length);
+    let match=tail.match(known);if(!match)return true;
+    tail=tail.slice(match[0].length);
+    while(true){
+      const sep=tail.match(/^\s*(?:,\s*(?:(?:and|or)\s+)?|(?:and|or)\s+)/i);if(!sep)break;
+      tail=tail.slice(sep[0].length);match=tail.match(known);
+      if(!match){if(tail&&!clause.test(tail)&&! /^[.!?;]/.test(tail))return true;break;}
+      tail=tail.slice(match[0].length);
+    }
+  }
+  return false;
+}
 export function parseIntent(message){
-  const t=canon(message);const p={action:'order',query:'',restaurant_name:'',cuisine:'',quantity:1,allergens:allergyFilters(message)};
+  const t=canon(message);const p={action:'order',query:'',restaurant_name:'',cuisine:'',quantity:1,allergens:allergyFilters(message),unverifiedAllergy:hasUnverifiedAllergy(message)};
   if(/^(yes|y|yeah|yep|confirm|confirmed|place it|place the order|go ahead|haan|han|ha|ji haan|हाँ|हां)( please| place (the |my )?order| confirm| go ahead| kar do| karo)?$/.test(t))return {...p,action:'confirm'};
   if(/^(no|nah|not now|no thanks|nahi|नहीं|cancel checkout|don t order)$/.test(t))return {...p,action:'decline'};
   if(/\b(cancel|cancel karo|रद्द)\b/.test(t)&&!/cart/.test(t))return {...p,action:'cancel',order_id:message.match(/TG-[a-f0-9]+/i)?.[0]?.toUpperCase()};
@@ -103,6 +122,9 @@ export async function genie(user,message,{planner=null,emit=()=>{},now=Date.now,
   const invoke=(name,args={})=>{const at=performance.now();const result=dispatch(user,name,args,now());const item={tool:name,arguments:args,status:result.ok?'ok':'blocked',summary:summary(result),latency_ms:Math.round(performance.now()-at)};trace.push(item);emit('tool',item);return result;};
   const finish=(action,text,extra={})=>{const result={action,text,cart:cartView(user),trace,metrics:{...usage,tool_calls:trace.length,latency_ms:Math.round(performance.now()-start)},...extra};user.conversation.push({role:'user',content:message.slice(0,1000)},{role:'assistant',content:text.slice(0,1500)});user.conversation=user.conversation.slice(-12);return result;};
   const showPreview=()=>{const q=invoke('preview_order');if(!q.ok)return finish('refuse',q.message);user.chat_confirmation=q.confirmation_id;return finish('preview',`Here's your cart. Please review it before ordering.\n\n${cartPreviewText(q.cart)}\n\n${q.high_value?'This is above ₹2,000; I’ll require a second confirmation. ':''}Say “yes” to place the simulated order.`,{confirmation_required:true,confirmation_id:q.confirmation_id,flags:{high_value:q.high_value}});};
+  const unverifiedMessage='I cannot verify this allergy against the official menu data. I will not add or confirm food for this cart. Clear the cart only to start a new, separate order; do not rely on the catalogue to verify unsupported allergies.';
+  if(p.unverifiedAllergy){user.constraints={...user.constraints,allergens:[...new Set([...(user.constraints?.allergens??[]),...p.allergens])],unverified_allergen:true};invalidate(user);return finish('refuse',unverifiedMessage);}
+  if(user.constraints?.unverified_allergen&&!['clear','cart','track','cancel','decline','remove','edit'].includes(p.action))return finish('refuse',unverifiedMessage);
   if(['confirm','decline'].includes(p.action)&&expectedConfirmation!==undefined&&(typeof expectedConfirmation!=='string'||expectedConfirmation!==user.chat_confirmation))return finish('refuse','This approval is for an earlier preview. Review the current cart before confirming.');
   if(p.action==='confirm'){
     if(!user.chat_confirmation)return finish('clarify','There is no current chat preview. What would you like to order?');

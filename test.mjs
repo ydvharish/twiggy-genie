@@ -528,3 +528,23 @@ test('oversized streaming requests are cancelled before the full payload is buff
   assert.equal(valid.status,200);
   assert.equal((await valid.json()).address,address);
 });
+
+test('unverifiable allergy claims block additions and checkout until the cart is explicitly reset',async()=>{
+  const t=await token(profiles.high);
+  await tool(t,'add_to_cart',{dish_id:safeDish.id});
+  const preview=(await call('/api/chat',{message:'preview order',stream:false},t)).body;
+  const refused=(await call('/api/chat',{message:'I am allergic to peanuts and sesame, preview order',stream:false},t)).body;
+  assert.equal(refused.action,'refuse');
+  assert.match(refused.text,/cannot verify/i);
+  assert.equal((await tool(t,'place_order',{confirmation_id:preview.confirmation_id})).code,'INVALID_CONFIRMATION');
+  assert.equal((await tool(t,'preview_order')).code,'UNVERIFIED_ALLERGEN');
+  assert.equal((await tool(t,'add_to_cart',{dish_id:safeDish.id})).code,'UNVERIFIED_ALLERGEN');
+  assert.equal((await tool(t,'search_restaurants',{})).code,'UNVERIFIED_ALLERGEN');
+  assert.equal((await call('/api/chat',{message:'order something spicy',stream:false},t)).body.action,'refuse');
+  await tool(t,'add_to_cart',{operation:'clear'});
+  assert.equal((await tool(t,'add_to_cart',{dish_id:safeDish.id})).ok,true);
+  const unknown=(await call('/api/chat',{message:'I am allergic to strawberries. Order food',stream:false},t)).body;
+  assert.equal(unknown.action,'refuse');
+  assert.equal((await tool(t,'preview_order')).code,'UNVERIFIED_ALLERGEN');
+  assert.equal((await call('/api/orders',undefined,t,'GET')).body.orders.length,0);
+});
