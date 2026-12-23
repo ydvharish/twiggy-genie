@@ -130,3 +130,26 @@ test('coordinated allergy restrictions are recognized without banning unrelated 
     ['Recommend food with cashew and no milk',['dairy']],
   ]) assert.deepEqual([...parseIntent(message).allergens].sort(),expected.sort(),message);
 });
+
+test('replacing a dish with an existing cart line preserves both quantities',async()=>{
+  const t=await token({...profiles.veg,budget:800});
+  assert.equal((await tool(t,'add_to_cart',{dish_id:'D0151',quantity:2})).ok,true);
+  assert.equal((await tool(t,'add_to_cart',{dish_id:'D0009',quantity:1})).ok,true);
+  const p=await tool(t,'preview_order');
+  const replaced=await tool(t,'add_to_cart',{operation:'replace',replace_dish_id:'D0151',dish_id:'D0009'});
+  assert.equal(replaced.ok,true);
+  assert.deepEqual(replaced.items.map(({id,quantity,subtotal})=>({id,quantity,subtotal})),[{id:'D0009',quantity:3,subtotal:684}]);
+  assert.equal(replaced.total,684);
+  assert.equal((await tool(t,'place_order',{confirmation_id:p.confirmation_id})).code,'INVALID_CONFIRMATION');
+});
+
+test('a replacement exceeding budget after merging cart lines is rejected atomically',async()=>{
+  const t=await token({...profiles.veg,budget:600});
+  assert.equal((await tool(t,'add_to_cart',{dish_id:'D0151',quantity:2})).ok,true);
+  assert.equal((await tool(t,'add_to_cart',{dish_id:'D0009',quantity:1})).ok,true);
+  const before=await tool(t,'view_cart');
+  const replaced=await tool(t,'add_to_cart',{operation:'replace',replace_dish_id:'D0151',dish_id:'D0009'});
+  assert.equal(replaced.code,'BUDGET_EXCEEDED');
+  assert.equal(replaced.quoted_total,684);
+  assert.deepEqual(await tool(t,'view_cart'),before);
+});

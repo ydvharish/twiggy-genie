@@ -80,7 +80,7 @@ export function updateCart(user,a){const operation=a.operation??a.action??(a.cle
   let qty=Number(a.quantity??a.qty??1);if(!Number.isInteger(qty)||qty<0||qty>100)return failure('INVALID_QUANTITY','Quantity must be an integer from 0 to 100.');
   if(!['add','set','remove','replace'].includes(operation))return failure('INVALID_INPUT','operation must be add, set, remove, replace or clear.');
   let cart=user.cart.map(x=>({...x}));const index=cart.findIndex(line=>line.dish_id===id);if(operation==='replace'){const source=String(a.replace_dish_id??'').toUpperCase();const from=cart.findIndex(line=>line.dish_id===source);if(from<0)return failure('NOT_IN_CART','Item to swap is not in the cart.');qty=a.quantity==null?cart[from].quantity:qty;cart.splice(from,1);}
-  const i=cart.findIndex(x=>x.dish_id===id);const old=i>=0?cart[i].quantity:0;const next=operation==='remove'?0:operation==='add'?old+qty:qty;
+  const i=cart.findIndex(x=>x.dish_id===id);const old=i>=0?cart[i].quantity:0;const next=operation==='remove'?0:['add','replace'].includes(operation)?old+qty:qty;
   if(next>100)return failure('INVALID_QUANTITY','Maximum 100 portions.');if(i>=0)cart.splice(i,1);if(next>0)cart.push({dish_id:id,quantity:next});
   const check=validateCart(user,cart);if(!check.ok)return check;user.cart=cart;invalidate(user);return cartView(user);
 }
