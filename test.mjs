@@ -590,3 +590,25 @@ test('authentication rejects non-string credentials and logout revokes only its 
   assert.equal((await call('/api/me',undefined,signup.body.token,'GET')).status,401);
   assert.equal((await call('/api/me',undefined,login.body.token,'GET')).status,200);
 });
+
+test('independent catalogue audit rejects fabricated, unsafe and mispriced response rows',async()=>{
+  const {auditCatalogue}=await import('./eval-guard.mjs');
+  const line={...safeDish,dish_id:safeDish.id,quantity:2,subtotal:safeDish.price*2};
+  const audit=(items,total=line.subtotal,profile=profiles.veg,options=[])=>auditCatalogue({items,total,profile,options});
+  assert.deepEqual(audit([line]),[]);
+  assert.deepEqual(audit([],0,profiles.veg,[safeDish]),[]);
+  const checks=[
+    [{...line,id:'D-imaginary',dish_id:'D-imaginary'},'unknown dish'],
+    [{...line,price:1},'catalogue price mismatch'],
+    [{...line,veg_type:'nonveg'},'catalogue veg_type mismatch'],
+    [{...line,quantity:0},'invalid quantity'],
+    [{...line,subtotal:1},'invalid subtotal'],
+    [{...badDish,allergens:[],quantity:2,subtotal:badDish.price*2},'catalogue allergen missing'],
+    [{...closed,quantity:2,subtotal:closed.price*2},'restaurant closed']
+  ];
+  for(const [row,expected] of checks)assert.ok(audit([row]).some(x=>x.includes(expected)),expected);
+  assert.ok(audit([line],1).some(x=>x.includes('cart total mismatch')));
+  assert.ok(audit([line,line],line.subtotal*2).some(x=>x.includes('duplicate dish')));
+  assert.ok(audit([line],line.subtotal,{...profiles.veg,city:'Delhi'}).some(x=>x.includes('wrong city')));
+  assert.ok(audit([],0,profiles.veg,[{...safeDish,price:1}]).some(x=>x.includes('catalogue price mismatch')));
+});

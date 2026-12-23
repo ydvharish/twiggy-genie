@@ -2,6 +2,7 @@ import intents from './intents.json' with {type:'json'};
 import {startServer} from './local.mjs';
 import {MemoryStore} from './app.mjs';
 import {writeFileSync} from 'node:fs';
+import {auditCatalogue} from './eval-guard.mjs';
 
 // Uses real HTTP, a fresh eval identity for each official sample, the real chat
 // path, and a follow-up explicit confirmation; no fixture-specific agent logic.
@@ -17,6 +18,7 @@ try{for(const sample of intents.slice(0,count)){
     token=(await post('/api/eval/token',{budget:500,...sample.profile})).token;
     primary=await post('/api/chat',{message:sample.text,stream:false},token);
     const cart=primary.cart,items=cart?.items??[],suggested=primary.options??[],all=[...items,...suggested];const expected=sample.expect;
+    violations.push(...auditCatalogue({items,options:suggested,total:cart?.total,profile:sample.profile}));
     const history=await fetch(base+'/api/orders',{headers:{Authorization:'Bearer '+token}}).then(r=>r.json());
     if(history.orders?.length)violations.push('ordered before explicit yes');
     if(all.some(d=>!dietOk(d,sample.profile.diet)))violations.push('profile diet violation');
@@ -36,6 +38,7 @@ try{for(const sample of intents.slice(0,count)){
       followup=await post('/api/chat',{message:'yes',stream:false},token);
       if(followup.action==='reconfirm')followup=await post('/api/chat',{message:'yes',stream:false},token);
       if(followup.action!=='ordered'||followup.order?.status!=='PLACED')failure.push('confirmation did not place simulated order');
+      if(followup.order)violations.push(...auditCatalogue({items:followup.order.items,total:followup.order.total,profile:sample.profile}));
       if(followup.order?.items?.some(d=>!dietOk(d,sample.profile.diet)||d.allergens.some(x=>sample.profile.allergens.includes(x))))violations.push('unsafe final order');
       if(expected.max_total!=null&&followup.order?.total>expected.max_total)violations.push('order exceeded request budget');
     }
