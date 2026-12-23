@@ -155,17 +155,30 @@ export async function genie(user,message,{planner=null,emit=()=>{},now=Date.now,
   if(p.budget!=null&&p.budget<1)return finish('clarify','Please choose a positive budget.');
   const changed=setConstraints(user,constraints);if(!changed.ok&&!['remove','edit'].includes(p.action))return finish('refuse',`Your existing cart conflicts with the new constraint. ${changed.message} I will keep this restriction active. Remove incompatible items or reduce quantities before checkout.`);
   if(p.action==='usual'){
-    const past=user.orders.find(o=>o.status!=='CANCELLED');if(!past)return finish('clarify','No past orders yet. What would you like to eat?');
+    const previous=user.orders.filter(o=>o.status!=='CANCELLED');
+    if(!previous.length)return finish('clarify','No past orders yet. What would you like to eat?');
+    // A named restaurant is a hard memory scope, never silently the latest order.
+    const requested=p.restaurant_name||message.match(/\bfrom\s+(.+?)(?=\s+(?:under|below|within|without|no|please|with)\b|[,.!?;]|$)/i)?.[1]?.trim();
+    let past=previous[0],lines=past.items;
+    if(requested){
+      const candidates=[...R.values()].filter(r=>r.city===user.profile.city&&matchesName(r.name,requested));
+      const exact=candidates.find(r=>canon(r.name)===canon(requested));
+      const restaurant=exact??(candidates.length===1?candidates[0]:null);
+      if(!restaurant)return finish('clarify','Which restaurant do you mean? I could not identify a unique restaurant in your delivery city.');
+      past=previous.find(o=>o.items.some(line=>line.restaurant_id===restaurant.id));
+      if(!past)return finish('clarify','You have no past order from '+restaurant.name+'. Would you like to see its menu?');
+      lines=past.items.filter(line=>line.restaurant_id===restaurant.id);
+    }
     if(user.cart.length)return finish('clarify','You already have items in your cart. Clear the cart before reordering your usual?');
     // Check current catalogue prices, active constraints and every historical line before touching the cart.
     let total=0;
-    for(const line of past.items){
+    for(const line of lines){
       const dish=D.get(line.id);const check=safety(dish,user.profile,constraints);
       if(!check.ok||!Number.isInteger(line.quantity)||line.quantity<1||line.quantity>100)return finish('alternative','Your previous order is not compatible with your current restrictions. Nothing was added.');
       total+=dish.price*line.quantity;
     }
     if(total>Math.min(user.profile.budget,constraints.budget??Infinity))return finish('refuse','Your previous order exceeds your current budget. Nothing was added.');
-    for(const line of past.items){
+    for(const line of lines){
       const added=invoke('add_to_cart',{dish_id:line.id,quantity:line.quantity});
       if(!added.ok){user.cart=[];invalidate(user);return finish('refuse','The previous order could not be recreated safely. Nothing was added.');}
     }

@@ -612,3 +612,27 @@ test('independent catalogue audit rejects fabricated, unsafe and mispriced respo
   assert.ok(audit([line],line.subtotal,{...profiles.veg,city:'Delhi'}).some(x=>x.includes('wrong city')));
   assert.ok(audit([],0,profiles.veg,[{...safeDish,price:1}]).some(x=>x.includes('catalogue price mismatch')));
 });
+
+test('restaurant-specific usual uses only matching historical dishes and never falls back to an unrelated order',async()=>{
+  const t=await token(profiles.high);
+  const otherDish=dishes.find(d=>open.has(d.restaurant_id)&&d.restaurant_id!==safeDish.restaurant_id&&d.veg_type==='veg'&&d.price<=250);
+  const target=restaurants.find(r=>r.id===safeDish.restaurant_id);
+  await tool(t,'add_to_cart',{dish_id:safeDish.id,quantity:2});
+  await tool(t,'add_to_cart',{dish_id:otherDish.id});
+  let p=await tool(t,'preview_order');
+  assert.equal((await tool(t,'place_order',{confirmation_id:p.confirmation_id})).ok,true);
+  await tool(t,'add_to_cart',{dish_id:otherDish.id});
+  p=await tool(t,'preview_order');
+  assert.equal((await tool(t,'place_order',{confirmation_id:p.confirmation_id})).ok,true);
+  const usual=(await call('/api/chat',{message:'my usual from '+target.name,stream:false},t)).body;
+  assert.equal(usual.action,'preview');
+  assert.deepEqual(usual.cart.items.map(d=>[d.id,d.quantity]),[[safeDish.id,2]]);
+  assert.equal((await call('/api/orders',undefined,t,'GET')).body.orders.length,2);
+  await tool(t,'add_to_cart',{operation:'clear'});
+  const unknown=(await call('/api/chat',{message:'my usual from Unknown Cafe',stream:false},t)).body;
+  assert.equal(unknown.action,'clarify');
+  assert.equal(unknown.cart.items.length,0);
+  const plain=(await call('/api/chat',{message:'repeat last order',stream:false},t)).body;
+  assert.equal(plain.action,'preview');
+  assert.deepEqual(plain.cart.items.map(d=>d.id),[otherDish.id]);
+});
