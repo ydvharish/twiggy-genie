@@ -230,3 +230,22 @@ test('a newly lowered budget blocks checkout but allows reducing quantities to r
   assert.equal(edited.body.cart.total,safeDish.price);
   assert.equal(edited.body.cart.budget,safeDish.price);
 });
+
+
+test('checkout instructions enforce new restrictions before issuing a confirmation',async()=>{
+  const t=await token(profiles.high);
+  assert.equal((await tool(t,'add_to_cart',{dish_id:badDish.id})).ok,true);
+  const old=await tool(t,'preview_order');
+  const reply=await call('/api/chat',{message:'preview order, no peanuts',stream:false},t);
+  assert.equal(reply.body.action,'refuse');
+  assert.equal((await tool(t,'preview_order')).code,'ALLERGEN_VIOLATION');
+  assert.equal((await tool(t,'place_order',{confirmation_id:old.confirmation_id})).code,'INVALID_CONFIRMATION');
+  const yes=await call('/api/chat',{message:'yes',stream:false},t);
+  assert.equal(yes.body.action,'clarify');
+  assert.equal((await call('/api/orders',undefined,t,'GET')).body.orders.length,0);
+  const b=await token({...profiles.veg,budget:1000});
+  await tool(b,'add_to_cart',{dish_id:safeDish.id,quantity:2});
+  const budget=await call('/api/chat',{message:'checkout under '+safeDish.price,stream:false},b);
+  assert.equal(budget.body.action,'refuse');
+  assert.equal((await tool(b,'preview_order')).code,'BUDGET_EXCEEDED');
+});

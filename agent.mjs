@@ -27,9 +27,9 @@ export function parseIntent(message){
   if(/\b(track|tracking|where is|status|delivery status|kahan|कहाँ)\b/.test(t))return {...p,action:'track',order_id:message.match(/TG-[a-f0-9]+/i)?.[0]?.toUpperCase()};
   if(/\b(clear|empty|reset)\b.*\bcart\b/.test(t))return {...p,action:'clear'};
   if(/^(show|view|what s in|check) (my |the )?cart$/.test(t))return {...p,action:'cart'};
-  if(/\b(checkout|preview|review order)\b/.test(t))return {...p,action:'preview'};
-  if(/\b(usual|last order|repeat order|reorder|same as last)\b/.test(t))return {...p,action:'usual'};
-  if(/\b(swap|replace|instead|less spicy|milder|kam teekha)\b/.test(t))p.action='swap';
+  if(/\b(checkout|preview|review order)\b/.test(t))p.action='preview';
+  else if(/\b(usual|last order|repeat order|reorder|same as last)\b/.test(t))return {...p,action:'usual'};
+  else if(/\b(swap|replace|instead|less spicy|milder|kam teekha)\b/.test(t))p.action='swap';
   else if(/\b(remove|delete|hatao)\b/.test(t))p.action='remove';
   else if(/\b(make it|make that|change quantity|quantity to|kar do|kardo)\b/.test(t))p.action='edit';
   else if(/^(show|find|search|suggest|recommend|what|which|list|browse)\b/.test(t))p.action='recommend';
@@ -112,7 +112,7 @@ export async function genie(user,message,{planner=null,emit=()=>{},now=Date.now}
   if(p.action==='track'||p.action==='cancel'){const name=p.action==='track'?'track_order':'cancel_order';const r=invoke(name,{...(p.order_id?{order_id:p.order_id}:{})});return finish(r.ok?p.action:'refuse',r.ok?`Order ${r.order.id}: ${r.order.status.replaceAll('_',' ').toLowerCase()}.`:r.message,r.ok?{order:r.order}:{});}
   if(p.action==='clear'){invoke('add_to_cart',{operation:'clear'});return finish('cleared','Your cart is empty.');}
   if(p.action==='cart'){const cart=invoke('view_cart');return finish('cart',cart.items.length?cartPreviewText(cart):'Your cart is empty.');}
-  if(p.action==='preview')return showPreview();
+
   // Any non-confirmation user turn invalidates the last chat approval, so approval cannot be replayed after a new instruction.
   user.chat_confirmation=null;user.confirmation=null;
   if(planner&&['order','recommend','clarify','swap','edit','remove'].includes(p.action)){
@@ -131,6 +131,7 @@ export async function genie(user,message,{planner=null,emit=()=>{},now=Date.now}
   const constraints={...user.constraints,allergens:[...new Set([...(user.constraints?.allergens??[]),...p.allergens])],...(p.diet?{diet:p.diet}:{}),...(Number.isFinite(p.budget)?{budget:p.budget}:{}),...(p.max_eta_minutes?{max_eta_minutes:p.max_eta_minutes}:{})};
   if(p.budget!=null&&p.budget<1)return finish('clarify','Please choose a positive budget.');
   const changed=setConstraints(user,constraints);if(!changed.ok&&!['remove','edit'].includes(p.action))return finish('refuse',`Your existing cart conflicts with the new constraint. ${changed.message} I will keep this restriction active. Remove incompatible items or reduce quantities before checkout.`);
+  if(p.action==='preview')return showPreview();
   if(['edit','remove','swap'].includes(p.action)){
     if(!current.items.length)return finish('clarify','Which dish would you like me to change? Your cart is currently empty.');
     let chosen=current.items.find(d=>p.query&&canon(d.name).includes(canon(p.query)))??(current.items.length===1?current.items[0]:null);
