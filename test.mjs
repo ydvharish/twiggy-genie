@@ -391,3 +391,41 @@ test('read-only MCP and REST tools do not persist unchanged user records',async(
   assert.equal((await callTool('add_to_cart',{dish_id:safeDish.id})).ok,true);
   assert.equal(store.writes,baseline+1);
 });
+
+test('MCP distinguishes parse errors, invalid requests and invalid parameters',async()=>{
+  const t=await token(profiles.high);
+  const raw=async(value)=>{
+    const res=await app.fetch(new Request('http://localhost/mcp',{method:'POST',headers:{Authorization:'Bearer '+t,'Content-Type':'application/json'},body:value}));
+    return {status:res.status,body:res.status===202?null:await res.json()};
+  };
+  const rpcResult=async(value)=>raw(JSON.stringify(value));
+  for(const value of ['','{broken'])assert.deepEqual((await raw(value)).body.error.code,-32700);
+  for(const value of [null,[],1,'ping',{},...([true,{},null,[]].map(id=>({jsonrpc:'2.0',id,method:'ping'})))]){
+    const r=await rpcResult(value);
+    assert.equal(r.body.error.code,-32600);
+    assert.equal(r.body.id,null);
+  }
+  for(const params of [null,[],1,'text',{name:'view_cart',arguments:null},{name:'view_cart',arguments:[]}]){
+    const r=await rpcResult({jsonrpc:'2.0',id:'req',method:'tools/call',params});
+    assert.equal(r.body.error.code,-32602);
+    assert.equal(r.body.id,'req');
+  }
+  assert.equal((await rpcResult({jsonrpc:'2.0',method:'notifications/initialized'})).status,202);
+  assert.equal((await rpcResult({jsonrpc:'2.0',method:'tools/call',params:{name:'add_to_cart',arguments:{dish_id:safeDish.id}}})).status,202);
+  assert.equal((await tool(t,'view_cart')).items.length,0);
+  assert.equal((await raw(' '.repeat(65537))).status,413);
+  assert.equal((await raw(JSON.stringify({jsonrpc:'2.0',id:1,method:'ping',params:{text:'漢'.repeat(23000)}}))).status,413);
+  assert.deepEqual((await rpcResult({jsonrpc:'2.0',id:0,method:'ping'})).body,{jsonrpc:'2.0',id:0,result:{}});
+  assert.equal((await rpc(t,'tools/list')).body.result.tools.length,8);
+});
+
+test('GET cannot cancel a placed order; cancellation requires POST',async()=>{
+  const t=await token(profiles.high);
+  await tool(t,'add_to_cart',{dish_id:safeDish.id});
+  const preview=await tool(t,'preview_order');
+  const placed=await tool(t,'place_order',{confirmation_id:preview.confirmation_id});
+  const path='/api/orders/'+placed.order.id;
+  assert.equal((await call(path+'/cancel',undefined,t,'GET')).status,405);
+  assert.notEqual((await call(path,undefined,t,'GET')).body.order.status,'CANCELLED');
+  assert.equal((await call(path+'/cancel',{},t,'POST')).body.order.status,'CANCELLED');
+});
