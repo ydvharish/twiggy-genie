@@ -345,3 +345,19 @@ test('chat approvals are bound to their own preview, including second confirmati
   assert.equal((await chat('yes',high.confirmation_id)).action,'refuse');
   assert.equal((await chat('yes',second.confirmation_id)).action,'ordered');
 });
+
+test('only the host can revoke group access and revoked links cannot add items',async()=>{
+  const owner=await token(profiles.high);
+  const stranger=await token(profiles.high);
+  const g=(await call('/api/group',{},owner)).body;
+  const path='/api/group/'+g.id;
+  assert.equal((await call(path,undefined,undefined,'GET')).status,200);
+  assert.equal((await call(path+'/items',{dish_id:safeDish.id})).status,200);
+  assert.equal((await call(path,undefined,undefined,'DELETE')).status,401);
+  assert.equal((await call(path,undefined,stranger,'DELETE')).status,404);
+  assert.equal((await call(path,undefined,undefined,'GET')).status,200);
+  assert.equal((await call(path,undefined,owner,'DELETE')).status,200);
+  assert.equal((await call(path,undefined,undefined,'GET')).status,404);
+  assert.equal((await call(path+'/items',{dish_id:safeDish.id})).status,404);
+  assert.equal((await tool(owner,'view_cart')).items[0].quantity,1);
+});

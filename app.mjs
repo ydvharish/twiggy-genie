@@ -67,11 +67,12 @@ export function createApp(store=new MemoryStore(),options={}){
       if(path==='/api/auth/login'&&method==='POST'){limited(req,'login',25);const a=await body(req),email=String(a.email??'').trim().toLowerCase(),pwd=String(a.password??'');if(pwd.length>128)err(401,'INVALID_CREDENTIALS','Invalid email or password.');const id=await store.get('email:'+email);const u=id?await store.get('user:'+id):null;const provided=await passwordHash(pwd,u?.credentials?.salt??'dummy-salt');if(!u||!timingSafe(provided,u.credentials.digest))err(401,'INVALID_CREDENTIALS','Invalid email or password.');return json({token:await issue(id),user:identity(u)});}
       // Capability links allow adding to owner's simulated cart only; they reveal no address, profile, tokens or orders.
       const gm=path.match(/^\/api\/group\/([a-f0-9]{48})(?:\/(items))?$/);
-      if(gm){limited(req,'group',100);const g=await store.get('group:'+gm[1]);if(!g||g.expires<=now())err(404,'NOT_FOUND','Group link is invalid or expired.');
+      if(gm){limited(req,'group',100);const owner=method==='DELETE'&&!gm[2]?await authenticate(req):null;return await lock('group:'+gm[1],async()=>{const g=await store.get('group:'+gm[1]);if(!g||g.expires<=now())err(404,'NOT_FOUND','Group link is invalid or expired.');
+        if(method==='DELETE'&&!gm[2]){if(owner!==g.owner)err(404,'NOT_FOUND','Group link is invalid or expired.');await store.delete('group:'+gm[1]);return json({ok:true});}
         if(method==='GET'&&!gm[2]){const u=await readUser(g.owner);const results=dispatch(u,'search_restaurants',{query:url.searchParams.get('query')??'',limit:16,dishes_per_restaurant:8},now());return json({city:u.profile.city,options:(results.dishes??[]).slice(0,60).map(({id,dish_id,restaurant_id,name,veg_type,jain_friendly,spice_level,allergens,price,prep_minutes,rating,restaurant_name,cuisine})=>({id,dish_id,restaurant_id,name,veg_type,jain_friendly,spice_level,allergens,price,prep_minutes,rating,restaurant_name,cuisine})),cart:cartView(u).items.map(({id,name,quantity,subtotal})=>({id,name,quantity,subtotal})),expires:g.expires});}
         if(method==='POST'&&gm[2]){const a=await body(req);const result=await withUser(g.owner,u=>dispatch(u,'add_to_cart',{dish_id:a.dish_id,quantity:a.quantity??1},now()));return result.ok?json({ok:true,total:result.total,items:result.items.map(({id,name,quantity,subtotal})=>({id,name,quantity,subtotal}))}):json(failure('ITEM_UNAVAILABLE','This item cannot be added to the shared cart. Choose another available dish or ask the host.'),400);}
         return json({error:'Method not allowed'},405);
-      }
+      });}
       const id=await authenticate(req);
       if(path==='/mcp')return await mcp(req,id);
       if(path==='/api/auth/logout'&&method==='POST'){await store.delete('token:'+await hash(bearer(req)));return json({ok:true});}
