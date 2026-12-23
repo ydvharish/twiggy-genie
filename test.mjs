@@ -274,3 +274,27 @@ test('repeat-order checks all current restrictions before adding any historical 
   assert.deepEqual(valid.body.cart.items.map(d=>d.id).sort(),[safeDish.id,badDish.id].sort());
   assert.equal((await call('/api/orders',undefined,t,'GET')).body.orders.length,1);
 });
+
+
+test('profile edits retain active cart restrictions and revalidate items with them',async()=>{
+  const t=await token(profiles.high);
+  await tool(t,'add_to_cart',{dish_id:badDish.id});
+  assert.equal((await call('/api/chat',{message:'without peanuts',stream:false},t)).body.action,'refuse');
+  const edit=await call('/api/profile',{address:'Updated delivery address'},t,'PATCH');
+  assert.equal(edit.status,200);
+  assert.ok(edit.body.removed_items.includes(badDish.name));
+  assert.equal((await tool(t,'view_cart')).items.length,0);
+  assert.equal((await tool(t,'add_to_cart',{dish_id:badDish.id})).code,'ALLERGEN_VIOLATION');
+  assert.equal((await tool(t,'add_to_cart',{dish_id:safeDish.id})).ok,true);
+  assert.equal((await tool(t,'preview_order')).ok,true);
+
+  const b=await token({...profiles.veg,budget:1000});
+  await tool(b,'add_to_cart',{dish_id:safeDish.id,quantity:2});
+  assert.equal((await call('/api/chat',{message:'my budget is '+safeDish.price,stream:false},b)).body.action,'refuse');
+  const changed=await call('/api/profile',{budget:2000},b,'PATCH');
+  assert.equal(changed.status,200);
+  const cart=await tool(b,'view_cart');
+  assert.equal(cart.budget,safeDish.price);
+  assert.equal(cart.items.length,0);
+  assert.equal((await tool(b,'add_to_cart',{dish_id:safeDish.id,quantity:2})).code,'BUDGET_EXCEEDED');
+});
