@@ -298,3 +298,25 @@ test('profile edits retain active cart restrictions and revalidate items with th
   assert.equal(cart.items.length,0);
   assert.equal((await tool(b,'add_to_cart',{dish_id:safeDish.id,quantity:2})).code,'BUDGET_EXCEEDED');
 });
+
+
+test('group links omit host location-derived details and private restriction errors',async()=>{
+  const t=await token({...profiles.veg,budget:safeDish.price});
+  const g=(await call('/api/group',{},t)).body;
+  const view=(await call('/api/group/'+g.id,undefined,undefined,'GET')).body;
+  assert.ok(view.options.length);
+  for(const dish of view.options){
+    for(const field of ['distance_km','travel_minutes','eta_minutes','lat','lng','address','budget'])assert.equal(Object.hasOwn(dish,field),false,field);
+    assert.ok(dish.id&&dish.name&&dish.restaurant_name&&Array.isArray(dish.allergens));
+  }
+  for(const data of [{dish_id:badDish.id},{dish_id:safeDish.id,quantity:2}]){
+    const result=await call('/api/group/'+g.id+'/items',data);
+    assert.equal(result.status,400);
+    assert.deepEqual(Object.keys(result.body).sort(),['code','message','ok']);
+    assert.equal(result.body.code,'ITEM_UNAVAILABLE');
+  }
+  const added=await call('/api/group/'+g.id+'/items',{dish_id:safeDish.id});
+  assert.equal(added.status,200);
+  assert.equal(added.body.items[0].id,safeDish.id);
+  assert.equal((await tool(t,'view_cart')).total,safeDish.price);
+});
