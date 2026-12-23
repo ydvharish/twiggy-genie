@@ -114,7 +114,7 @@ All except public discovery, signup/login, fresh demo/eval token, and guest grou
 | M5 — Guardrails | Profile/turn restrictions, allergen aliases, conservative ingredient-name checks, strict server-authoritative budget, >₹2,000 second confirmation, block untrusted restaurant description from all tools/model prompts. |
 | M6 — Evals | `eval.mjs` runs all 40 official sample intents through HTTP and real chat/checkout, checks expected behavior and actual returned constraints, reports honest results. |
 | G1 | SSE tool-call and reply stream, trace timings and collapsible tool arguments. |
-| G2 | Past-order preference memory: ask for usual/reorder. |
+| G2 | Past-order preference memory: repeat the latest order, or scope the usual to a named restaurant; clarify missing/ambiguous history. |
 | G3 | Live order-status SSE and conversation updates. |
 | Bonus | Browser speech recognition + speech synthesis (supported browsers), Hinglish parser/LLM, time-of-day suggestions, expiring group-cart links. Weather not implemented. |
 
@@ -143,7 +143,7 @@ Measured local HTTP results (22 December 2026; local deterministic fallback, no 
 
 Three strict outcome failures are preserved in the report: requests 15 and 29 for chicken biryani in Delhi and Pune have no exact item in their city catalogue, so the agent offers real alternatives without ordering; intent 34 requests a tree-nut-free dessert under ₹150 in Hyderabad where no safe matching item is available. We count these as failures rather than misrepresenting an unavailable purchase. Intent 5 initially failed because an unavailable paneer biryani prevented a high-value quote; the generic ingredient fallback now quotes a real alternative and explicitly refuses the above-budget / high-value purchase pending user adjustment.
 
-The first hosted Workers AI evaluation scored 34/40 (85%), zero constraint violations, 1.5 average calls, 3,090.325 ms mean latency, and an estimated $0.01206103 model cost. The model occasionally invented unsupported search filters. The hardened agent checks proposed semantic fields against the explicit utterance and catalogue, and refuses to replace a genuine clarification with a guess. Two regression tests cover this; the local contract suite is 17/17. If provider usage/pricing is unavailable, model cost is reported as unknown rather than invented. `node eval.mjs --url <deployed-url>` produces an independent JSON run.
+The first hosted Workers AI evaluation scored 34/40 (85%), zero constraint violations, 1.5 average calls, 3,090.325 ms mean latency, and an estimated $0.01206103 model cost. The model occasionally invented unsupported search filters. The hardened agent checks proposed semantic fields against the explicit utterance and catalogue, and refuses to replace a genuine clarification with a guess. Two regression tests cover this; the local contract suite was 17/17 in that run. If provider usage/pricing is unavailable, model cost is reported as unknown rather than invented. `node eval.mjs --url <deployed-url>` produces an independent JSON run.
 ### Hosted evaluation after the grounding fix (actual Workers AI)
 
 The full post-fix run is recorded in [`EVAL_REMOTE_RESULTS.json`](EVAL_REMOTE_RESULTS.json) and [GitHub Actions run #6](https://github.com/ydvharish/twiggy-genie/actions/runs/51049590601). The downloaded report was verified against the SHA-256 digest published by Actions before being committed.
@@ -158,7 +158,41 @@ The full post-fix run is recorded in [`EVAL_REMOTE_RESULTS.json`](EVAL_REMOTE_RE
 | Estimated model API cost for run | $0.01206103 | $0.012047512 |
 | Planner provider | Workers AI | Workers AI |
 
-Intents 1, 2 and 4 recovered after fixing hallucinated search filters. Intents 15, 29 and 34 remain exactly the same honest catalogue-availability failures. Test count: 17/17 contracts, independent MCP smoke, official MCP SDK smoke against both local and hosted servers. Pricing is an estimate from reported token usage, not an invoice. Reproduce through the workflow's optional `remote_url` input or use `node eval.mjs --url https://twiggy-genie-harish.hari241454.workers.dev`.
+Intents 1, 2 and 4 recovered after fixing hallucinated search filters. Intents 15, 29 and 34 remain exactly the same honest catalogue-availability failures. Historical test count: 17/17 contracts, independent MCP smoke, official MCP SDK smoke against both local and hosted servers. Pricing is an estimate from reported token usage, not an invoice. Reproduce through the workflow's optional `remote_url` input or use `node eval.mjs --url https://twiggy-genie-harish.hari241454.workers.dev`.
+
+## Latest production verification (24 December 2026 IST)
+
+Verified against the active Cloudflare production build of [restaurant-scoped preference memory](https://github.com/ydvharish/twiggy-genie/commit/f32d07a7e2253aedb8e758c9c643fe7f8b21cf39). The [complete live report](EVAL_LIVE_2026-12-24.json) uses the independent catalogue audit. The deployed app and dataset were not mocked.
+
+| Metric | Latest measurement |
+|---|---:|
+| Official intents | 40 |
+| Strict task success | 37/40 (92.5%) |
+| Constraint violations | 0 |
+| Mean tool calls per intent | 2.4 |
+| Mean end-to-end latency | 3,251.5 ms |
+| Estimated model cost for full run | $0.012248029 |
+| Provider | Workers AI |
+
+- 43/43 local contract tests pass, including restaurant-scoped reorder, unverified allergy refusal, typed credentials and planner timeout.
+- Independent raw HTTP and official MCP TypeScript SDK smoke tests pass against local and hosted instances. Both now cover all eight exact tools, schema discovery, per-user isolation, catalogue/ETA audit, budget rejection, invalid/replayed/foreign confirmations and cancellation.
+- The isolated journey smoke passes against local and hosted instances: signup, password rejection, login, profile, isolated logout, named-restaurant reorder (no implicit checkout), shared-cart add and revocation.
+- Incognito guest journey: vegetarian/no-peanut request under INR 300 and 30 minutes returned a real INR 272 Mysore Masala Dosa (Regular), estimated 19 minutes. The cart preview was displayed before explicit approval, the simulated order was placed, and the chat received an ACCEPTED status update.
+- Intents 15, 29 and 34 remain strict failures due to the supplied catalogue limitations; no dataset changes or manufactured score improvements.
+
+Reproduce the expanded checks with a synthetic account and simulated orders only:
+
+```sh
+npm test
+npm run test:mcp
+npm run test:mcp-sdk
+node journey-smoke.mjs
+node journey-smoke.mjs --url https://twiggy-genie-harish.hari241454.workers.dev
+npm run test:mcp-sdk -- --url https://twiggy-genie-harish.hari241454.workers.dev
+node eval.mjs --url https://twiggy-genie-harish.hari241454.workers.dev
+```
+
+Submission prerequisites still need participant attention: genuine commits across five days, keep hosting available through 31 January, and personally study/attest to the code before submitting locked links. Voice is browser-dependent; weather-based suggestions are not implemented.
 
 ## AI usage log
 
