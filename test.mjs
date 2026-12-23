@@ -568,3 +568,25 @@ test('a stalled planner falls back within its deadline and releases the user tra
   const confirmed=await req('/api/chat',{message:'yes',stream:false},t);
   assert.equal(confirmed.action,'ordered');
 });
+
+test('authentication rejects non-string credentials and logout revokes only its own session',async()=>{
+  const payload={email:'typed-auth@example.test',password:'valid-secret-123',name:'Typed User',...profiles.veg};
+  for(const patch of [{email:[payload.email]},{password:[payload.password]},{name:{given:'Typed'}}]){
+    const invalid=await call('/api/auth/signup',{...payload,...patch});
+    assert.equal(invalid.status,400);
+    assert.equal(invalid.body.code,'INVALID_INPUT');
+  }
+  const signup=await call('/api/auth/signup',{...payload,email:' TYPED-AUTH@example.test '});
+  assert.equal(signup.status,201);
+  for(const patch of [{email:[payload.email]},{password:[payload.password]},{password:null}]){
+    const invalid=await call('/api/auth/login',{email:payload.email,password:payload.password,...patch});
+    assert.equal(invalid.status,401);
+    assert.equal(invalid.body.code,'INVALID_CREDENTIALS');
+  }
+  const login=await call('/api/auth/login',{email:payload.email,password:payload.password});
+  assert.equal(login.status,200);
+  assert.notEqual(signup.body.token,login.body.token);
+  assert.equal((await call('/api/auth/logout',{},signup.body.token)).status,200);
+  assert.equal((await call('/api/me',undefined,signup.body.token,'GET')).status,401);
+  assert.equal((await call('/api/me',undefined,login.body.token,'GET')).status,200);
+});
