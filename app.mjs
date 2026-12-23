@@ -25,6 +25,9 @@ export function createApp(store=new MemoryStore(),options={}){
   async function lock(key,fn){const prev=queue.get(key)??Promise.resolve();let release;const gate=new Promise(r=>release=r);const next=prev.catch(()=>{}).then(()=>gate);queue.set(key,next);await prev.catch(()=>{});try{return await fn();}finally{release();if(queue.get(key)===next)queue.delete(key);}}
   async function withUser(id,fn){return lock('user:'+id,async()=>{const u=await store.get('user:'+id);if(!u)err(401,'UNAUTHORIZED','User not found.');const result=await fn(u);await store.put('user:'+id,u);return result;});}
   async function readUser(id){const u=await store.get('user:'+id);if(!u)err(401,'UNAUTHORIZED','User not found.');return u;}
+  // Read-only queries operate on a snapshot; only cart/order mutations need a persisted transaction.
+  const readOnlyTools=new Set(['search_restaurants','get_menu','view_cart','track_order']);
+  async function runTool(id,name,args){return readOnlyTools.has(name)?dispatch(await readUser(id),name,args,now()):withUser(id,user=>dispatch(user,name,args,now()));}
   async function issue(id){const token=randomId(32);await store.put('token:'+await hash(token),{id,expires:now()+30*24*60*60_000});return token;}
   function bearer(req){const m=req.headers.get('authorization')?.match(/^Bearer ([A-Za-z0-9_-]{32,256})$/i);if(!m)err(401,'UNAUTHORIZED','Provide a valid Bearer token.');return m[1];}
   async function authenticate(req){const token=bearer(req);const record=await store.get('token:'+await hash(token));if(!record||record.expires<=now())err(401,'UNAUTHORIZED','Token is invalid or expired.');return record.id;}
@@ -47,7 +50,7 @@ export function createApp(store=new MemoryStore(),options={}){
     if(data.method!=='tools/call')return rpcError(data.id,-32601,'Method not found');
     const name=data.params?.name;if(!TOOLS.some(t=>t.name===name))return rpcError(data.id,-32602,'Unknown tool');
     const args=data.params?.arguments??{};
-    const payload=await withUser(id,user=>dispatch(user,name,args,now()));
+    const payload=await runTool(id,name,args);
     return result({content:[{type:'text',text:JSON.stringify(payload)}],structuredContent:payload,isError:!payload.ok});
   }
   function successful(result){return json(result,result.ok?200:result.code==='NOT_FOUND'?404:400);}
@@ -91,8 +94,8 @@ export function createApp(store=new MemoryStore(),options={}){
         return sse(async emit=>{const result=await perform(emit);for(const match of result.text.matchAll(/\S+\s*|\s+/g))emit('delta',{text:match[0]});emit('done',result);});
       }
       const menu=path.match(/^\/api\/restaurants\/([^/]+)\/menu$/);if((path==='/api/restaurants'||menu)&&method==='GET'){const args=Object.fromEntries(url.searchParams);if(args.exclude_allergens)args.exclude_allergens=args.exclude_allergens.split(',');if(args.veg==='true')args.veg=true;return successful(dispatch(await readUser(id),menu?'get_menu':'search_restaurants',menu?{...args,restaurant_id:menu[1]}:args,now()));}
-      if(path.startsWith('/api/tools/')&&method==='POST'){const name=path.slice(11);if(!TOOLS.some(t=>t.name===name))err(404,'NOT_FOUND','Unknown tool.');const args=await body(req);return json(await withUser(id,u=>dispatch(u,name,args,now())));}
-      const orders=path.match(/^\/api\/orders\/([^/]+)(?:\/(cancel))?$/);if(orders&&(method==='GET'||method==='POST'&&orders[2]))return successful(await withUser(id,u=>dispatch(u,orders[2]?'cancel_order':'track_order',{order_id:orders[1]},now())));
+      if(path.startsWith('/api/tools/')&&method==='POST'){const name=path.slice(11);if(!TOOLS.some(t=>t.name===name))err(404,'NOT_FOUND','Unknown tool.');const args=await body(req);return json(await runTool(id,name,args));}
+      const orders=path.match(/^\/api\/orders\/([^/]+)(?:\/(cancel))?$/);if(orders&&(method==='GET'||method==='POST'&&orders[2]))return successful(await runTool(id,orders[2]?'cancel_order':'track_order',{order_id:orders[1]}));
       return json({ok:false,code:'NOT_FOUND',message:'Route not found.'},404);
     }catch(e){if(e instanceof ApiError)return json({ok:false,code:e.code,message:e.message},e.status,e.status===401?{'WWW-Authenticate':'Bearer'}:{});console.error('Request failed:',e?.name,e?.message);return json({ok:false,code:'SERVER_ERROR',message:'Unexpected server error.'},500);}
   }

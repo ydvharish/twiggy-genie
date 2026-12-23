@@ -361,3 +361,33 @@ test('only the host can revoke group access and revoked links cannot add items',
   assert.equal((await call(path+'/items',{dish_id:safeDish.id})).status,404);
   assert.equal((await tool(owner,'view_cart')).items[0].quantity,1);
 });
+
+test('read-only MCP and REST tools do not persist unchanged user records',async()=>{
+  class CountingStore extends MemoryStore {
+    writes=0;
+    async put(key,value){if(key.startsWith('user:'))this.writes++;return super.put(key,value);}
+  }
+  const store=new CountingStore(), isolated=createApp(store);
+  async function request(path,data,t,method='POST'){
+    const response=await isolated.fetch(new Request('http://localhost'+path,{method,headers:{'Content-Type':'application/json',...(t?{Authorization:'Bearer '+t}:{})},...(data===undefined?{}:{body:JSON.stringify(data)})}));
+    assert.equal(response.status,200);
+    return response.json();
+  }
+  const auth=await request('/api/eval/token',profiles.high);
+  const t=auth.token;
+  const callTool=async(name,args={})=>(await request('/mcp',{jsonrpc:'2.0',id:1,method:'tools/call',params:{name,arguments:args}},t)).result.structuredContent;
+  const added=await callTool('add_to_cart',{dish_id:safeDish.id});
+  assert.equal(added.ok,true);
+  const preview=await callTool('preview_order');
+  const placed=await callTool('place_order',{confirmation_id:preview.confirmation_id});
+  assert.equal(placed.ok,true);
+  const baseline=store.writes;
+  for(const [name,args] of [['search_restaurants',{}],['get_menu',{restaurant_id:safeDish.restaurant_id}],['view_cart',{}],['track_order',{order_id:placed.order.id}]]){
+    assert.equal((await callTool(name,args)).ok,true);
+    assert.equal((await request('/api/tools/'+name,args,t)).ok,true);
+  }
+  assert.equal((await request('/api/orders/'+placed.order.id,undefined,t,'GET')).ok,true);
+  assert.equal(store.writes,baseline);
+  assert.equal((await callTool('add_to_cart',{dish_id:safeDish.id})).ok,true);
+  assert.equal(store.writes,baseline+1);
+});
