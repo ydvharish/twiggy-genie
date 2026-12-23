@@ -548,3 +548,23 @@ test('unverifiable allergy claims block additions and checkout until the cart is
   assert.equal((await tool(t,'preview_order')).code,'UNVERIFIED_ALLERGEN');
   assert.equal((await call('/api/orders',undefined,t,'GET')).body.orders.length,0);
 });
+
+test('a stalled planner falls back within its deadline and releases the user transaction', {timeout:2000}, async()=>{
+  let plannerCalls=0;
+  const a=createApp(new MemoryStore(),{planner:()=>{plannerCalls++;return new Promise(()=>{});},plannerTimeoutMs:20});
+  async function req(path,data,t){
+    const res=await a.fetch(new Request('http://localhost'+path,{method:'POST',headers:{'Content-Type':'application/json',...(t?{Authorization:'Bearer '+t}:{})},body:JSON.stringify(data)}));
+    assert.equal(res.status,200);
+    return res.json();
+  }
+  const t=(await req('/api/eval/token',profiles.veg)).token;
+  const start=performance.now();
+  const reply=await req('/api/chat',{message:'order something spicy under 300 that arrives in 30 minutes',stream:false},t);
+  assert.ok(performance.now()-start<1000);
+  assert.equal(plannerCalls,1);
+  assert.equal(reply.metrics.provider,'local-intent-parser');
+  assert.equal(reply.action,'preview');
+  assert.ok(reply.cart.total<=300);
+  const confirmed=await req('/api/chat',{message:'yes',stream:false},t);
+  assert.equal(confirmed.action,'ordered');
+});

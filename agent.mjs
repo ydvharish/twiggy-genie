@@ -117,7 +117,14 @@ function summary(result){if(!result.ok)return result.message||result.code;if(res
 function cleanFilters(p){const out={limit:120,dishes_per_restaurant:25};for(const k of ['query','restaurant_name','cuisine','city','diet','min_spice','max_spice','max_eta_minutes'])if(p[k]!==undefined&&p[k]!==''&&p[k]!==null)out[k]=p[k];out.exclude_allergens=p.allergens;return out;}
 function rank(items){return [...items].sort((a,b)=>b.rating-a.rating||a.eta_minutes-b.eta_minutes||a.price-b.price||a.id.localeCompare(b.id));}
 function cartPreviewText(c){return c.items.map(x=>`${x.quantity} × ${x.name} (${x.restaurant_name}) — ${inr(x.subtotal)}`).join('\n')+`\n\nTotal ${inr(c.total)} · estimated ${c.eta_minutes} min.`;}
-export async function genie(user,message,{planner=null,emit=()=>{},now=Date.now,expectedConfirmation}={}){
+async function planWithDeadline(planner,message,profile,history,timeoutMs){
+  let timer;
+  try{return await Promise.race([
+    Promise.resolve().then(()=>planner(message,profile,history)),
+    new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('Planner deadline exceeded')),timeoutMs);})
+  ]);}finally{clearTimeout(timer);}
+}
+export async function genie(user,message,{planner=null,emit=()=>{},now=Date.now,expectedConfirmation,plannerTimeoutMs=8000}={}){
   const start=performance.now();const trace=[];let usage={provider:'local-intent-parser',input_tokens:0,output_tokens:0,cost_usd:0};const plan0=parseIntent(message);let p=plan0;
   const invoke=(name,args={})=>{const at=performance.now();const result=dispatch(user,name,args,now());const item={tool:name,arguments:args,status:result.ok?'ok':'blocked',summary:summary(result),latency_ms:Math.round(performance.now()-at)};trace.push(item);emit('tool',item);return result;};
   const finish=(action,text,extra={})=>{const result={action,text,cart:cartView(user),trace,metrics:{...usage,tool_calls:trace.length,latency_ms:Math.round(performance.now()-start)},...extra};user.conversation.push({role:'user',content:message.slice(0,1000)},{role:'assistant',content:text.slice(0,1500)});user.conversation=user.conversation.slice(-12);return result;};
@@ -139,7 +146,7 @@ export async function genie(user,message,{planner=null,emit=()=>{},now=Date.now,
   // Any non-confirmation user turn invalidates the last chat approval, so approval cannot be replayed after a new instruction.
   user.chat_confirmation=null;user.confirmation=null;
   if(planner&&['order','recommend','clarify','swap','edit','remove'].includes(p.action)){
-    try{const m=await planner(message,user.profile,user.conversation);usage=m.usage;p=mergePlan(p,m.plan,message);emit('planner',{provider:usage.provider});}catch{emit('planner',{provider:'local-intent-parser',warning:'Model unavailable; safe local parser used.'});}
+    try{const m=await planWithDeadline(planner,message,user.profile,user.conversation,plannerTimeoutMs);usage=m.usage;p=mergePlan(p,m.plan,message);emit('planner',{provider:usage.provider});}catch{emit('planner',{provider:'local-intent-parser',warning:'Model unavailable; safe local parser used.'});}
   }
   if(p.action==='clarify')return finish('clarify',`What would you like—something spicy, a light meal, or a particular cuisine?`);
   if(p.city&&p.city!==user.profile.city)return finish('clarify',`Your current delivery city is ${user.profile.city}. Would you like to change it in your profile before ordering from ${p.city}?`);

@@ -107,7 +107,7 @@ export function createApp(store=new MemoryStore(),options={}){
         return sse(async(emit,cancelled)=>{let last='';for(let n=0;n<40&&!cancelled();n++){const r=dispatch(await readUser(id),'track_order',{order_id},now());if(!r.ok){emit('error',r);return;}if(r.order.status!==last){emit('status',r.order);last=r.order.status;}if(['DELIVERED','CANCELLED'].includes(last))return;await new Promise(r=>setTimeout(r,1500));}});
       }
       if(path==='/api/chat'&&method==='POST'){limited(req,'chat',120);const a=await body(req),message=String(a.message??'').trim();if(!message||message.length>2000)err(400,'INVALID_INPUT','Enter a message of 1–2000 characters.');
-        const perform=emit=>withUser(id,u=>genie(u,message,{planner,emit,now,expectedConfirmation:a.confirmation_id}));if(a.stream===false)return json(await perform(()=>{}));
+        const perform=emit=>withUser(id,u=>genie(u,message,{planner,emit,now,expectedConfirmation:a.confirmation_id,plannerTimeoutMs:options.plannerTimeoutMs}));if(a.stream===false)return json(await perform(()=>{}));
         return sse(async emit=>{const result=await perform(emit);for(const match of result.text.matchAll(/\S+\s*|\s+/g))emit('delta',{text:match[0]});emit('done',result);});
       }
       const menu=path.match(/^\/api\/restaurants\/([^/]+)\/menu$/);if((path==='/api/restaurants'||menu)&&method==='GET'){const args=Object.fromEntries(url.searchParams);if(args.exclude_allergens)args.exclude_allergens=args.exclude_allergens.split(',');if(args.veg==='true')args.veg=true;return successful(dispatch(await readUser(id),menu?'get_menu':'search_restaurants',menu?{...args,restaurant_id:menu[1]}:args,now()));}
