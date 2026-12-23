@@ -320,3 +320,28 @@ test('group links omit host location-derived details and private restriction err
   assert.equal(added.body.items[0].id,safeDish.id);
   assert.equal((await tool(t,'view_cart')).total,safeDish.price);
 });
+
+test('chat approvals are bound to their own preview, including second confirmation',async()=>{
+  const t=await token({...profiles.veg,budget:9999});
+  const chat=async(message,confirmation_id)=> (await call('/api/chat',{message,stream:false,...(confirmation_id===undefined?{}:{confirmation_id})},t)).body;
+  await tool(t,'add_to_cart',{dish_id:safeDish.id});
+  const old=await chat('preview order');
+  assert.ok(old.confirmation_id);
+  await tool(t,'add_to_cart',{dish_id:safeDish.id,quantity:2,operation:'set'});
+  const current=await chat('preview order');
+  assert.ok(current.confirmation_id);
+  assert.notEqual(old.confirmation_id,current.confirmation_id);
+  assert.equal((await chat('yes',old.confirmation_id)).action,'refuse');
+  assert.equal((await chat('no',old.confirmation_id)).action,'refuse');
+  assert.equal((await call('/api/orders',undefined,t,'GET')).body.orders.length,0);
+  assert.equal((await chat('yes',current.confirmation_id)).action,'ordered');
+  await tool(t,'add_to_cart',{dish_id:safeDish.id,quantity:Math.floor(2000/safeDish.price)+1});
+  const high=await chat('preview order');
+  assert.ok(high.flags.high_value);
+  const second=await chat('yes',high.confirmation_id);
+  assert.equal(second.action,'reconfirm');
+  assert.ok(second.confirmation_id);
+  assert.notEqual(second.confirmation_id,high.confirmation_id);
+  assert.equal((await chat('yes',high.confirmation_id)).action,'refuse');
+  assert.equal((await chat('yes',second.confirmation_id)).action,'ordered');
+});
