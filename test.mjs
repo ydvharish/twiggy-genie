@@ -429,3 +429,18 @@ test('GET cannot cancel a placed order; cancellation requires POST',async()=>{
   assert.notEqual((await call(path,undefined,t,'GET')).body.order.status,'CANCELLED');
   assert.equal((await call(path+'/cancel',{},t,'POST')).body.order.status,'CANCELLED');
 });
+
+test('price and ETA sorting rank the whole catalogue before applying restaurant limits',async()=>{
+  const t=await token(profiles.high);
+  const exhaustive=await tool(t,'search_restaurants',{limit:120,dishes_per_restaurant:25});
+  for(const [sort_by,field,restaurantField] of [['price','price','min_price'],['eta','eta_minutes','eta_minutes']]){
+    const result=await tool(t,'search_restaurants',{sort_by,limit:120,dishes_per_restaurant:25});
+    assert.ok(result.dishes.length>25);
+    assert.deepEqual(result.dishes.map(d=>d[field]),result.dishes.map(d=>d[field]).sort((a,b)=>a-b));
+    assert.deepEqual(result.restaurants.map(r=>r[restaurantField]),result.restaurants.map(r=>r[restaurantField]).sort((a,b)=>a-b));
+    const top=await tool(t,'search_restaurants',{sort_by,limit:1,dishes_per_restaurant:1});
+    assert.equal(top.dishes[0][field],Math.min(...exhaustive.dishes.map(d=>d[field])));
+    const menu=await tool(t,'get_menu',{restaurant_id:top.restaurants[0].id,sort_by});
+    assert.equal(menu.dishes[0].id,top.dishes[0].id);
+  }
+});

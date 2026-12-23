@@ -61,14 +61,16 @@ export function search(user,a={},menuId){
   if(a.city&&canon(a.city)!==canon(p.city)&&!(p.city==='Bengaluru'&&canon(a.city)==='bangalore'))return {ok:true,restaurants:[],dishes:[],message:'Change your delivery city in profile first.'};
   const rname=a.restaurant_name??a.restaurant??'';const rid=menuId??a.restaurant_id;const query=a.dish_name??a.query??a.q??a.keyword??'';const cuisines=Array.isArray(a.cuisine)?a.cuisine:[a.cuisine].filter(Boolean);
   if(menuId&&!R.has(menuId))return failure('NOT_FOUND','Restaurant not found.');
+  const rankDish=(x,y)=>(a.sort_by==='price'?x.price-y.price:a.sort_by==='eta'?x.eta_minutes-y.eta_minutes:0)||y.rating-x.rating||x.eta_minutes-y.eta_minutes||x.price-y.price||x.id.localeCompare(y.id);
   let results=[];for(const r of restaurants){if(r.city!==p.city||(!r.is_open&&!menuId)||rid&&r.id!==rid||rname&&!matchesName(r.name,rname)||cuisines.length&&!cuisines.some(x=>canon(r.cuisine).includes(canon(x)))||r.rating<minRating)continue;
     const list=BY_R.get(r.id).filter(d=>d.price<=maxPrice&&d.rating>=number(a.min_dish_rating,0,0,5)&&d.spice_level>=minSpice&&d.spice_level<=maxSpice&&matchesName(d.name,query)&&safety(d,p,c).ok&&safety(d,p,user.constraints).ok).map(d=>safeDish(d,p));
-    list.sort((x,y)=>a.sort_by==='price'?x.price-y.price:a.sort_by==='eta'?x.eta_minutes-y.eta_minutes:y.rating-x.rating||x.eta_minutes-y.eta_minutes||x.price-y.price);
+    list.sort(rankDish);
     if(list.length||menuId)results.push({...safeRestaurant(r,p),dishes:list.slice(0,per),min_price:list.length?Math.min(...list.map(d=>d.price)):null,eta_minutes:list.length?Math.min(...list.map(d=>d.eta_minutes)):null});
   }
-  results.sort((a,b)=>a.eta_minutes==null?1:b.eta_minutes==null?-1:(b.rating-a.rating||a.eta_minutes-b.eta_minutes));results=results.slice(0,limit);
+  results.sort((x,y)=>{const key=a.sort_by==='price'?'min_price':'eta_minutes';if(x[key]==null||y[key]==null)return (x[key]==null)-(y[key]==null);return (a.sort_by==='price'||a.sort_by==='eta'?x[key]-y[key]:0)||y.rating-x.rating||x.eta_minutes-y.eta_minutes||x.id.localeCompare(y.id);});results=results.slice(0,limit);
   if(menuId){const r=R.get(menuId);if(r.city!==p.city)return failure('WRONG_CITY','Restaurant is outside your city.');return {ok:true,restaurant:safeRestaurant(r,p),dishes:results[0]?.dishes??[],message:r.is_open?'Menu filtered to your profile.':'Restaurant is closed.'};}
-  return {ok:true,restaurants:results,dishes:results.flatMap(x=>x.dishes),count:results.length};
+  const flattened=results.flatMap(x=>x.dishes);if(a.sort_by==='price'||a.sort_by==='eta'||a.sort_by==='rating')flattened.sort(rankDish);
+  return {ok:true,restaurants:results,dishes:flattened,count:results.length};
 }
 export function cartView(user){const items=user.cart.map(line=>{const d=D.get(line.dish_id);return {...safeDish(d,user.profile),quantity:line.quantity,subtotal:d.price*line.quantity};});const total=items.reduce((sum,x)=>sum+x.subtotal,0);return {ok:true,cart_id:user.id,items,total,subtotal:total,delivery_fee:0,eta_minutes:items.length?Math.max(...items.map(x=>x.eta_minutes)):null,budget:Math.min(user.profile.budget,user.constraints?.budget??Infinity),revision:user.revision,currency:'INR'};}
 export function invalidate(user){user.revision++;user.confirmation=null;user.chat_confirmation=null;}
