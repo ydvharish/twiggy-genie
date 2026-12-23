@@ -249,3 +249,28 @@ test('checkout instructions enforce new restrictions before issuing a confirmati
   assert.equal(budget.body.action,'refuse');
   assert.equal((await tool(b,'preview_order')).code,'BUDGET_EXCEEDED');
 });
+
+
+test('repeat-order checks all current restrictions before adding any historical dishes',async()=>{
+  const t=await token(profiles.high);
+  await tool(t,'add_to_cart',{dish_id:safeDish.id});
+  await tool(t,'add_to_cart',{dish_id:badDish.id});
+  const p=await tool(t,'preview_order');
+  assert.equal((await tool(t,'place_order',{confirmation_id:p.confirmation_id})).ok,true);
+
+  const restricted=await call('/api/chat',{message:'repeat order without peanuts',stream:false},t);
+  assert.equal(restricted.body.action,'alternative');
+  assert.equal(restricted.body.cart.items.length,0);
+  const sticky=await call('/api/chat',{message:'repeat order',stream:false},t);
+  assert.equal(sticky.body.action,'alternative');
+  assert.equal(sticky.body.cart.items.length,0);
+  await tool(t,'add_to_cart',{operation:'clear'});
+  const cheap=await call('/api/chat',{message:'repeat order under '+safeDish.price,stream:false},t);
+  assert.equal(cheap.body.action,'refuse');
+  assert.equal(cheap.body.cart.items.length,0);
+  await tool(t,'add_to_cart',{operation:'clear'});
+  const valid=await call('/api/chat',{message:'repeat order',stream:false},t);
+  assert.equal(valid.body.action,'preview');
+  assert.deepEqual(valid.body.cart.items.map(d=>d.id).sort(),[safeDish.id,badDish.id].sort());
+  assert.equal((await call('/api/orders',undefined,t,'GET')).body.orders.length,1);
+});

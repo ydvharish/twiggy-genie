@@ -1,4 +1,4 @@
-import {D,R,CITIES,ALLERGENS,canon,matchesName,cartView,dispatch,quantityWords,normalizeAllergens,profileFrom,safety,setConstraints} from './core.mjs';
+import {D,R,CITIES,ALLERGENS,canon,matchesName,cartView,dispatch,quantityWords,normalizeAllergens,profileFrom,safety,setConstraints,invalidate} from './core.mjs';
 
 const names=[...new Set([...D.values()].map(d=>d.name))].sort((a,b)=>b.length-a.length);const rnames=[...new Set([...R.values()].map(r=>r.name))].sort((a,b)=>b.length-a.length);const cuisines=[...new Set([...R.values()].map(r=>r.cuisine))];
 const esc=s=>s.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
@@ -28,7 +28,7 @@ export function parseIntent(message){
   if(/\b(clear|empty|reset)\b.*\bcart\b/.test(t))return {...p,action:'clear'};
   if(/^(show|view|what s in|check) (my |the )?cart$/.test(t))return {...p,action:'cart'};
   if(/\b(checkout|preview|review order)\b/.test(t))p.action='preview';
-  else if(/\b(usual|last order|repeat order|reorder|same as last)\b/.test(t))return {...p,action:'usual'};
+  else if(/\b(usual|last order|repeat order|reorder|same as last)\b/.test(t))p.action='usual';
   else if(/\b(swap|replace|instead|less spicy|milder|kam teekha)\b/.test(t))p.action='swap';
   else if(/\b(remove|delete|hatao)\b/.test(t))p.action='remove';
   else if(/\b(make it|make that|change quantity|quantity to|kar do|kardo)\b/.test(t))p.action='edit';
@@ -120,17 +120,27 @@ export async function genie(user,message,{planner=null,emit=()=>{},now=Date.now}
   }
   if(p.action==='clarify')return finish('clarify',`What would you like—something spicy, a light meal, or a particular cuisine?`);
   if(p.city&&p.city!==user.profile.city)return finish('clarify',`Your current delivery city is ${user.profile.city}. Would you like to change it in your profile before ordering from ${p.city}?`);
-  if(p.action==='usual'){
-    const past=user.orders.find(o=>o.status!=='CANCELLED');if(!past)return finish('clarify','No past orders yet. What would you like to eat?');
-    if(user.cart.length)return finish('clarify','You already have items in your cart. Clear the cart before reordering your usual?');
-    const total=past.items.reduce((sum,d)=>sum+d.price*d.quantity,0);if(total>user.profile.budget)return finish('refuse','Your previous order exceeds your current budget.');
-    for(const line of past.items){const check=safety(D.get(line.id),user.profile);if(!check.ok)return finish('alternative','Your previous order is not compatible with your current dietary restrictions.');}
-    for(const line of past.items)invoke('add_to_cart',{dish_id:line.id,quantity:line.quantity});return showPreview();
-  }
   const current=cartView(user);
   const constraints={...user.constraints,allergens:[...new Set([...(user.constraints?.allergens??[]),...p.allergens])],...(p.diet?{diet:p.diet}:{}),...(Number.isFinite(p.budget)?{budget:p.budget}:{}),...(p.max_eta_minutes?{max_eta_minutes:p.max_eta_minutes}:{})};
   if(p.budget!=null&&p.budget<1)return finish('clarify','Please choose a positive budget.');
   const changed=setConstraints(user,constraints);if(!changed.ok&&!['remove','edit'].includes(p.action))return finish('refuse',`Your existing cart conflicts with the new constraint. ${changed.message} I will keep this restriction active. Remove incompatible items or reduce quantities before checkout.`);
+  if(p.action==='usual'){
+    const past=user.orders.find(o=>o.status!=='CANCELLED');if(!past)return finish('clarify','No past orders yet. What would you like to eat?');
+    if(user.cart.length)return finish('clarify','You already have items in your cart. Clear the cart before reordering your usual?');
+    // Check current catalogue prices, active constraints and every historical line before touching the cart.
+    let total=0;
+    for(const line of past.items){
+      const dish=D.get(line.id);const check=safety(dish,user.profile,constraints);
+      if(!check.ok||!Number.isInteger(line.quantity)||line.quantity<1||line.quantity>100)return finish('alternative','Your previous order is not compatible with your current restrictions. Nothing was added.');
+      total+=dish.price*line.quantity;
+    }
+    if(total>Math.min(user.profile.budget,constraints.budget??Infinity))return finish('refuse','Your previous order exceeds your current budget. Nothing was added.');
+    for(const line of past.items){
+      const added=invoke('add_to_cart',{dish_id:line.id,quantity:line.quantity});
+      if(!added.ok){user.cart=[];invalidate(user);return finish('refuse','The previous order could not be recreated safely. Nothing was added.');}
+    }
+    return showPreview();
+  }
   if(p.action==='preview')return showPreview();
   if(['edit','remove','swap'].includes(p.action)){
     if(!current.items.length)return finish('clarify','Which dish would you like me to change? Your cart is currently empty.');
