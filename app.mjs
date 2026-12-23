@@ -87,7 +87,12 @@ export function createApp(store=new MemoryStore(),options={}){
       if(path==='/api/me'&&method==='GET')return json(identity(await readUser(id)));
       if(path==='/api/profile'&&method==='GET')return json((await readUser(id)).profile);
       if(path==='/api/profile'&&['PATCH','PUT'].includes(method)){const a=await body(req);return await withUser(id,u=>{u.profile=profileFrom(a,u.profile);const cap=Math.min(u.profile.budget,u.constraints?.budget??Infinity);let total=0,removed=[];u.cart=u.cart.filter(line=>{const d=D.get(line.dish_id);const ok=safety(d,u.profile,u.constraints).ok&&total+d.price*line.quantity<=cap;if(ok)total+=d.price*line.quantity;else removed.push(d.name);return ok;});invalidate(u);return json({...u.profile,removed_items:removed});});}
-      if(path==='/api/group'&&method==='POST'){const group=randomId();await store.put('group:'+group,{owner:id,expires:now()+24*60*60_000});return json({id:group,url:url.origin+'/?group='+group,expires_at:new Date(now()+24*60*60_000).toISOString()});}
+      if(path==='/api/group'&&method==='POST'){return await lock('group-owner:'+id,async()=>{
+        const key='group-owner:'+id;const previous=await store.get(key);
+        const payload=(group,expires)=>json({id:group,url:url.origin+'/?group='+group,expires_at:new Date(expires).toISOString()});
+        if(previous){const active=await lock('group:'+previous,async()=>{const g=await store.get('group:'+previous);if(g?.owner!==id)return null;if(g.expires>now())return g;await store.delete('group:'+previous);return null;});if(active)return payload(previous,active.expires);}
+        const group=randomId(),expires=now()+24*60*60_000;await store.put('group:'+group,{owner:id,expires});await store.put(key,group);return payload(group,expires);
+      });}
       if(path==='/api/history'&&method==='GET'){const u=await readUser(id);return json({messages:u.conversation,orders:u.orders.map(o=>({...o,status:orderStatus(o,now())}))});}
       if(path==='/api/cart'&&method==='GET')return json(cartView(await readUser(id)));
       if(path==='/api/orders'&&method==='GET'){const u=await readUser(id);return json({orders:u.orders.map(o=>({...o,status:orderStatus(o,now())}))});}

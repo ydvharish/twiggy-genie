@@ -475,3 +475,32 @@ test('malformed profile shapes and inherited diet names are rejected without ove
   }
   assert.equal((await call('/api/auth/signup',{email:'shape@example.test',password:'long-enough',name:'Shape',profile:'wrong'})).status,400);
 });
+
+test('reopening group invitations reuses the revocable link until it expires',async()=>{
+  let time=1_000_000;
+  const store=new MemoryStore(),isolated=createApp(store,{now:()=>time});
+  const req=async(path,data,t,method='POST')=>{
+    const res=await isolated.fetch(new Request('http://localhost'+path,{method,headers:{'Content-Type':'application/json',...(t?{Authorization:'Bearer '+t}:{})},...(data===undefined?{}:{body:JSON.stringify(data)})}));
+    return {status:res.status,body:await res.json()};
+  };
+  const t=(await req('/api/eval/token',profiles.high)).body.token;
+  const other=(await req('/api/eval/token',profiles.high)).body.token;
+  const create=async(token=t)=>(await req('/api/group',{},token)).body;
+  const links=await Promise.all([create(),create(),create()]);
+  assert.ok(links[0].id);
+  assert.ok(links.every(x=>x.id===links[0].id));
+  assert.notEqual((await create(other)).id,links[0].id);
+  time+=3_600_000;
+  const reopened=await create();
+  assert.equal(reopened.id,links[0].id);
+  assert.equal(reopened.expires_at,links[0].expires_at);
+  assert.equal((await req('/api/group/'+reopened.id,undefined,t,'DELETE')).status,200);
+  const replacement=await create();
+  assert.notEqual(replacement.id,reopened.id);
+  assert.equal((await req('/api/group/'+reopened.id,undefined,undefined,'GET')).status,404);
+  time+=24*60*60_000;
+  assert.equal((await req('/api/group/'+replacement.id,undefined,undefined,'GET')).status,404);
+  const renewed=await create();
+  assert.notEqual(renewed.id,replacement.id);
+  assert.equal((await req('/api/group/'+renewed.id,undefined,undefined,'GET')).status,200);
+});
