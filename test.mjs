@@ -636,3 +636,33 @@ test('restaurant-specific usual uses only matching historical dishes and never f
   assert.equal(plain.action,'preview');
   assert.deepEqual(plain.cart.items.map(d=>d.id),[otherDish.id]);
 });
+
+test('live tracking resumes after EOF and a network error without duplicate updates',async()=>{
+  const {followOrderEvents}=await import('./ui.mjs');
+  const sequences=[['PLACED','ACCEPTED'],null,['ACCEPTED','PREPARING','DELIVERED']];
+  const updates=[],delays=[];let calls=0;
+  const result=await followOrderEvents({
+    initialStatus:'PLACED',signal:new AbortController().signal,
+    connect:async emit=>{const batch=sequences[calls++];if(!batch)throw Error('offline');for(const status of batch)emit({status});},
+    onStatus:(order,previous)=>updates.push([previous,order.status]),
+    wait:async ms=>delays.push(ms)
+  });
+  assert.equal(result,'terminal');assert.equal(calls,3);
+  assert.deepEqual(updates,[['PLACED','ACCEPTED'],['ACCEPTED','PREPARING'],['PREPARING','DELIVERED']]);
+  assert.deepEqual(delays,[500,1000]);
+});
+
+test('live tracking stops on cancellation, abort, or exhausted retries',async()=>{
+  const {followOrderEvents}=await import('./ui.mjs');
+  const ctrl=new AbortController();let calls=0;const updates=[];
+  const aborted=await followOrderEvents({
+    initialStatus:'PLACED',signal:ctrl.signal,connect:async emit=>{calls++;ctrl.abort();emit({status:'ACCEPTED'});},
+    onStatus:order=>updates.push(order.status),wait:async()=>assert.fail('aborted stream must not retry')
+  });
+  assert.equal(aborted,'aborted');assert.deepEqual(updates,[]);assert.equal(calls,1);
+  const done=await followOrderEvents({initialStatus:'CANCELLED',signal:new AbortController().signal,connect:async()=>assert.fail('terminal order must not connect'),onStatus:()=>assert.fail()});
+  assert.equal(done,'terminal');
+  calls=0;
+  const disconnected=await followOrderEvents({initialStatus:'PLACED',signal:new AbortController().signal,connect:async()=>{calls++;},onStatus:()=>assert.fail(),wait:async()=>{},maxRetries:2});
+  assert.equal(disconnected,'disconnected');assert.equal(calls,3);
+});
